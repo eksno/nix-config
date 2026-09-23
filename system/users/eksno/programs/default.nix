@@ -7,6 +7,7 @@
 {
   imports = [
     ./obs.nix
+    ./phonetic-rescue.nix
   ];
 
   nixpkgs.overlays = [
