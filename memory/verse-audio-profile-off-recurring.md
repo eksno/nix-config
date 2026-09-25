@@ -7,7 +7,7 @@ created: 2026-08-26
 # verse: built-in speakers/mics vanish (WirePlumber profile `off`)
 
 **Recurring hardware/stack quirk on verse (ASUS Zenbook UX3405MA, sof-hda-dsp).**
-Seen 2026-04-25 and again 2026-08-26. Expect it again.
+Seen 2026-04-25, 2026-08-26 and 2026-09-25. Expect it again.
 
 ## Signature
 `wpctl status` shows the ALSA device but **zero real sinks**; `Dummy Output` is the
@@ -22,6 +22,12 @@ next boot enumerates the *other* variant, the saved name doesn't exist and the
 replacement reports `available=no`, so WirePlumber elects `off` — no profile, no nodes.
 The mechanism behind the name flip is **not established** (the CS35L41-probe-race theory
 was weakened on 2026-08-26; see FIXES.md).
+
+## Variant: only `pro-audio` (2026-09-25)
+`EnumProfile` has just `off` + `pro-audio` — HiFi missing entirely, sinks named "Pro", "Pro 3"…
+`alsaucm -c hw:0 list _verbs` still shows `HiFi`, so ACP's startup probe failed silently.
+Fix: `systemctl --user restart wireplumber`, then `wpctl set-profile <new-id> <Speaker HiFi index>`
+(the device id changes after the restart), then restore Speaker volume.
 
 ## Fix (both steps, in order)
 ```

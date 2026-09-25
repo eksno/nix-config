@@ -4,6 +4,19 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-09-25 — builtin-audio-only-pro-audio-hifi-profiles-missing
+
+**Symptom:** Only "Pro Audio" profile/sinks available for the built-in card ("Pro", "Pro 3/4/5/31" sinks); Speaker, Headphones and named HDMI outputs gone.
+**Affected:** verse/eksno. Runtime WirePlumber state `~/.local/state/wireplumber/default-profile`. No nix-config change.
+**Root cause:** Third variant of the 2026-04-25 / 2026-08-26 profile problem. This boot, the card's `EnumProfile` (pw-dump, device id 45) held only `off` and `pro-audio` — **no HiFi profile at all**, so ACP did not get the UCM verbs when it probed the card at session start (card ready 19:40:46, WirePlumber up 19:40:50). The saved `default-profile` then held `pro-audio` (written 20:25, likely picked by hand as the only working option). Why the ACP UCM probe failed at login is **not established**.
+**Investigation:**
+1. Grepped FIXES.md for `profile` → hit the two earlier entries; different signature this time (profile `pro-audio`, not `off`; HiFi absent, not `available=no`).
+2. Kernel layer healthy again — do not re-chase: CS35L41 amps bound with calibration (R0=10588/10652), ALC294 autoconfig, HDMI pcm 3/4/5 inputs created.
+3. `alsaucm -c hw:0 list _verbs` → `HiFi`; `list _devices/HiFi` → Headphones, Speaker, Mic1, Mic2, HDMI1-3. UCM itself is fine at runtime, so the failure is ACP's probe at startup only.
+4. No UCM/ACP error in the wireplumber/pipewire user journal for this boot — the failure is silent.
+**Fix:** `systemctl --user restart wireplumber` → card re-probed (new id 70) with `HiFi (… Headphones …)`, `HiFi (… Speaker)` both `available=yes`, plus `pro-audio`. `wpctl set-profile 70 2` (Speaker variant) → Speaker, HDMI1-3, Digital + Stereo mic nodes back; saved profile now the Speaker variant. Speaker volume came back 0.00 again → `wpctl set-volume 128 0.5` + `wpctl set-mute 128 0`. Default sink left on HDMI1 (TV connected).
+**Commit:** (this commit)
+
 ## 2026-08-26 — builtin-audio-gone-again-wireplumber-profile-off-recurrence
 
 **Symptom:** All built-in sound devices missing — no speakers, no internal mics. `wpctl status` listed the ALSA device but zero real sinks; PipeWire's fallback `Dummy Output` was the default sink and a Zen stream was feeding into it (silently).
