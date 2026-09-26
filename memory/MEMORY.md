@@ -38,6 +38,7 @@
 
 ### nixos build + host model
 
+- [verse TV drop loses windows](verse-hdmi-mirror-drop-loses-windows.md) — HDMI-A-1 mirror-source drop unmaps all existing windows (Discord "gone"). **`hyprctl -a clients` SEGVs Hyprland 0.56.2** — never poll it. `pkill -i discord`, not `pkill discord`.
 - [Hyprland Lua config migration](hyprland-lua-config-migration.md) — DONE 2026-08-25. Read before touching hypr config: require() is root-relative, globals cross scopes, --verify-config + nested Wayland instance are the validators, config manager is picked once at startup.
 - [NixOS rebuild flow](nixos-rebuild-flow.md) — `update.sh` quirks (`git add .` before flake), `--impure`, dotfile activation script, fast-iteration without flake bumps
 - [Host context detection protocol](nixos-host-context-protocol.md) — `fastfetch` first (mandatory), then host/user → directory mapping
