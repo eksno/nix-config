@@ -17,7 +17,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 5. Passive capture (debug log + socket2 events + `WAYLAND_DEBUG=1` probe kitty) at the 2026-09-29 09:19 login: the probe's Wayland trace shows kitty sent **nothing** after the output change — no null attach, no destroy. Hyprland log shows `aborting map` for the autostart kitty, the probe, Discord updater and Discord main window at lines 1192-1463, **before** `onDisconnect called for HDMI-A-1` at line 1807. Windows created after a workspace keybind mapped normally on HDMI-A-1.
 6. `monitor.added` is emitted after `setMirror` in `onConnect` (`Monitor.cpp:345` vs `:389`), so a Lua hook can correct the focus in time.
 **Fix:** `monitor.lua` registers `focus_real_monitor` on `monitor.added`, `monitor.layout_changed` and `hyprland.start`: if the focused monitor is a mirror or has no active workspace, focus the first non-mirror monitor that has one. The TV stays the mirror source (operator wants the letterbox on the laptop). Recovery for an already-stuck app: `pkill -i discord` (the process is `.Discord-wrappe`; `pkill discord` matches nothing) and relaunch.
-**Commit:** (this commit)
+**Commit:** `8a6a627`
 
 ## 2026-09-25 — builtin-audio-only-pro-audio-hifi-profiles-missing
 
