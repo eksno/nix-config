@@ -7,8 +7,10 @@ created: 2026-09-26
 # verse: mirror setup leaves focus on the mirror → new windows never map (fix landed 2026-09-29, pending a real TV test)
 
 **Cause:** `CMonitor::setMirror` focuses `monitors().front()` = eDP-1, a mirror with no
-workspace; `mapWindow` aborts ("no valid monitor/workspace") and never retries. Fixed by a
-focus hook in `hosts/verse/default/monitor.lua`. The HDMI drop only made it visible.
+workspace; `mapWindow` aborts ("no valid monitor/workspace") and never retries. Also: on TV disconnect, `onDisconnect` finds no backup
+monitor (mirrors are excluded from `monitors()`), so the TV's workspaces lose their monitor
+("Workspace has no monitor"). Both fixed by `repair_mirror_state` in
+`hosts/verse/default/monitor.lua`. The HDMI drop only made it visible.
 Full diagnosis: FIXES.md `2026-09-29 verse-mirror-focus-on-mirror-aborts-window-map`.
 
 ## Setup (intentional — do not flip)
