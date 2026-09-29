@@ -1,10 +1,15 @@
 ---
 type: project
-title: verse — TV (HDMI-A-1) drop unmaps windows; hyprctl -a clients crashes Hyprland
+title: verse — windows never map after eDP-1 starts mirroring the TV; hyprctl -a clients crashes Hyprland
 created: 2026-09-26
 ---
 
-# verse: HDMI mirror drop loses windows (open investigation)
+# verse: mirror setup leaves focus on the mirror → new windows never map (fix landed 2026-09-29, pending a real TV test)
+
+**Cause:** `CMonitor::setMirror` focuses `monitors().front()` = eDP-1, a mirror with no
+workspace; `mapWindow` aborts ("no valid monitor/workspace") and never retries. Fixed by a
+focus hook in `hosts/verse/default/monitor.lua`. The HDMI drop only made it visible.
+Full diagnosis: FIXES.md `2026-09-29 verse-mirror-focus-on-mirror-aborts-window-map`.
 
 ## Setup (intentional — do not flip)
 `dotfiles/default/hypr/hosts/verse/default/monitor.lua`: HDMI-A-1 (TV, 4K60) is the mirror
@@ -40,7 +45,5 @@ nothing), then relaunch. For kitty, the lost instance can be killed; tmux sessio
 - A nested Hyprland (wayland backend) + headless "TV" output does not reproduce: clients
   never map in it at all.
 
-## Next step
-Enable `debug.disable_logs = false` in the verse config at startup, and run a
-`WAYLAND_DEBUG=1` kitty on a TV workspace. Keep it capture-only: no `hyprctl -a` polling.
-Then catch one drop.
+## If it comes back
+Grep the Hyprland log for `aborting map`. If present, check which monitor had focus.

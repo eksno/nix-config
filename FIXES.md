@@ -4,6 +4,21 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-09-29 — verse-mirror-focus-on-mirror-aborts-window-map
+
+**Symptom:** After logging in with the TV connected (and after plugging it in), Discord and the autostart kitty were "gone": process running, no window anywhere, relaunching Discord did nothing. Noticed after the TV was unplugged, so it looked like the unplug lost them.
+**Affected:** verse/eksno. `dotfiles/default/hypr/hosts/verse/default/monitor.lua` (eDP-1 mirrors HDMI-A-1). Hyprland 0.56.2 `src/output/Monitor.cpp:1392` (`CMonitor::setMirror`), `src/desktop/view/Window.cpp:2066` (`CWindow::mapWindow`).
+**Root cause:** When eDP-1 starts mirroring HDMI-A-1, `setMirror` moves eDP-1's workspaces to the TV, clears eDP-1's active workspace, then calls `rawMonitorFocus(monitors().front())` — which is eDP-1 itself. With focus on a monitor that has no workspace, `mapWindow` logs `mapWindow: no valid monitor/workspace, aborting map` and returns; it never retries. Window rules (Discord → ws 2) run after that check, so they do not help. Every window created before the user changes focus (the login autostart apps) stays unmapped forever. The later HDMI drop is a red herring.
+**Investigation:**
+1. `hyprctl -a clients` showed the lost windows as `mapped:false`, workspace -1, monitor -1, process alive. Source read: Hyprland marks a window unmapped only from the xdg surface unmap event, so first suspicion was the unplug path (`onDisconnect`/`setMirror("")`).
+2. Dead end: nested Hyprland + headless "TV" output — clients never map in it at all, not a valid reproducer.
+3. Dead end: `hyprctl eval 'hl.config({debug={disable_logs=false}})'` at runtime reports set but writes no Hyprland debug lines; logging must be in config at start (`hosts/verse/default/debug.lua`, 3db1bae).
+4. **Wrong turn that crashed the session:** a capture loop polling `hyprctl -a -j clients` every 5 s SEGV'd Hyprland (`isWindowInhibiting → CWLSurfaceResource::breadthfirst` on a null surface), crash report 22, then start-hyprland relaunched in `--safe-mode` with a recovery config. Never poll `hyprctl -a clients`.
+5. Passive capture (debug log + socket2 events + `WAYLAND_DEBUG=1` probe kitty) at the 2026-09-29 09:19 login: the probe's Wayland trace shows kitty sent **nothing** after the output change — no null attach, no destroy. Hyprland log shows `aborting map` for the autostart kitty, the probe, Discord updater and Discord main window at lines 1192-1463, **before** `onDisconnect called for HDMI-A-1` at line 1807. Windows created after a workspace keybind mapped normally on HDMI-A-1.
+6. `monitor.added` is emitted after `setMirror` in `onConnect` (`Monitor.cpp:345` vs `:389`), so a Lua hook can correct the focus in time.
+**Fix:** `monitor.lua` registers `focus_real_monitor` on `monitor.added`, `monitor.layout_changed` and `hyprland.start`: if the focused monitor is a mirror or has no active workspace, focus the first non-mirror monitor that has one. The TV stays the mirror source (operator wants the letterbox on the laptop). Recovery for an already-stuck app: `pkill -i discord` (the process is `.Discord-wrappe`; `pkill discord` matches nothing) and relaunch.
+**Commit:** (this commit)
+
 ## 2026-09-25 — builtin-audio-only-pro-audio-hifi-profiles-missing
 
 **Symptom:** Only "Pro Audio" profile/sinks available for the built-in card ("Pro", "Pro 3/4/5/31" sinks); Speaker, Headphones and named HDMI outputs gone.
