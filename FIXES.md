@@ -16,7 +16,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 4. Read WirePlumber 0.5.17 `scripts/device/{state-profile,find-preferred-profile,find-best-profile}.lua`: a `device.profile.priority.rules` entry cannot help, because every selection path rejects `available=no` and the Speaker variant is absent. `session.dont-restore-off-profile` is not set by default, so a saved `off` is restored.
 5. Dead end: startup race. Kernel log this boot: SOF topology and both CS35L41 amps bound by 6.6 s; WirePlumber started at 11.3 s. The card was ready before WirePlumber.
 **Fix:** User oneshot `verse-audio-profile-guard` (wantedBy `default.target`, after `wireplumber.service`). It reads `pw-dump` for the built-in card. If the Speaker HiFi profile is enumerated but the card is on `off` or an unavailable profile, it runs `wpctl set-profile` to the Speaker variant (this also replaces a stale saved profile). If the Speaker variant is not enumerated, it restarts WirePlumber (max 4 attempts). Tested live: healthy → no-op; forced `off` → Speaker selected; simulated missing Speaker → restart → healthy.
-**Commit:** `<sha>`
+**Commit:** `aba3448`
 
 ## 2026-09-29 — verse-mirror-focus-on-mirror-aborts-window-map
 
