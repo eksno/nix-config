@@ -7,7 +7,9 @@ created: 2026-08-26
 # verse: built-in speakers/mics vanish (WirePlumber profile `off`)
 
 **Recurring hardware/stack quirk on verse (ASUS Zenbook UX3405MA, sof-hda-dsp).**
-Seen 2026-04-25, 2026-08-26 and 2026-09-25. Expect it again.
+Seen 2026-04-25, 2026-08-26, 2026-09-25 and 2026-09-30.
+
+**Automated since 2026-09-30:** user unit `verse-audio-profile-guard` (`system/hosts/verse/audio-profile-guard.nix`) repairs this at login. If it recurs anyway, check `journalctl --user -u verse-audio-profile-guard` first; the manual steps below still apply.
 
 ## Signature
 `wpctl status` shows the ALSA device but **zero real sinks**; `Dummy Output` is the

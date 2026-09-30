@@ -4,6 +4,20 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-09-30 — builtin-audio-profile-guard
+
+**Symptom:** Built-in card shown as `Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2) / off`. No Speaker sink, no default sink. Fourth time (2026-04-25, 08-26, 09-25).
+**Affected:** verse/eksno. `system/hosts/verse/audio-profile-guard.nix`, `system/hosts/verse/default.nix`. Runtime state `~/.local/state/wireplumber/default-profile`.
+**Root cause:** Same as 2026-08-26: at login, the card enumerated only `off`, the Headphones HiFi variant (`available=no`) and `pro-audio`. The Speaker HiFi variant was missing. WirePlumber 0.5.17 skips unavailable profiles (`find-stored-profile`, `find-best-profile` both require `available ~= "no"`), so no config rule can select a working profile. Only a re-probe (WirePlumber restart) brings the Speaker variant back. The trigger is still **not established**.
+**Investigation:**
+1. Live state: device 45, current profile index 1 (Headphones variant, `available=no`), saved profile = Headphones variant.
+2. `systemctl --user restart wireplumber` → Speaker variant enumerated `available=yes` and elected. Fixed live.
+3. `wpctl set-profile` to the already-active profile does not update `default-profile` (WirePlumber only stores on a profile change).
+4. Read WirePlumber 0.5.17 `scripts/device/{state-profile,find-preferred-profile,find-best-profile}.lua`: a `device.profile.priority.rules` entry cannot help, because every selection path rejects `available=no` and the Speaker variant is absent. `session.dont-restore-off-profile` is not set by default, so a saved `off` is restored.
+5. Dead end: startup race. Kernel log this boot: SOF topology and both CS35L41 amps bound by 6.6 s; WirePlumber started at 11.3 s. The card was ready before WirePlumber.
+**Fix:** User oneshot `verse-audio-profile-guard` (wantedBy `default.target`, after `wireplumber.service`). It reads `pw-dump` for the built-in card. If the Speaker HiFi profile is enumerated but the card is on `off` or an unavailable profile, it runs `wpctl set-profile` to the Speaker variant (this also replaces a stale saved profile). If the Speaker variant is not enumerated, it restarts WirePlumber (max 4 attempts). Tested live: healthy → no-op; forced `off` → Speaker selected; simulated missing Speaker → restart → healthy.
+**Commit:** `<sha>`
+
 ## 2026-09-29 — verse-mirror-focus-on-mirror-aborts-window-map
 
 **Symptom:** After logging in with the TV connected (and after plugging it in), Discord and the autostart kitty were "gone": process running, no window anywhere, relaunching Discord did nothing. Noticed after the TV was unplugged, so it looked like the unplug lost them.

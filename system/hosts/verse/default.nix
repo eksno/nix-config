@@ -9,6 +9,7 @@
     ./bluetooth.nix
     ./corne-bt-recovery.nix
     ./kbd-backlight.nix
+    ./audio-profile-guard.nix
 
     ../../lib/device/intel
   ];
