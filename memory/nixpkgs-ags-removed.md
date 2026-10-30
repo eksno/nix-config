@@ -10,7 +10,7 @@ flake instead.` The error comes from `system/lib/dotfiles.nix` (the ags block,
 `${resolve "ags"}` + the generated package.json that points at astal-gjs).
 
 Last known-good nixpkgs for verse: `6774f7bc253789b113a4f39285dc0fa100abeacc`
-(2026-09-22). alpha pins it since commit `7f94cda`. Before that, verse ran this
+(2026-09-22). alpha pins it since commit `a4cc8b3`. Before that, verse ran this
 revision from a lock that was never committed, while alpha was still on 2c423e0
 (2026-08-22).
 
