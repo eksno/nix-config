@@ -16,7 +16,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 4. Restored 16 kHz. Default (4 chunks), `--chunks 3` and `--chunks 5` gave 9 of 9 clean runs with no 429s, and all reached the true ending ("take charge, you know?").
 5. Assumed a fixed size limit behind the 429. **Refuted** by the daemon journal: WAVs up to 13.8 MB returned 200, while 3.9 MB, 4.6 MB and 7.0 MB returned 429. The 429 is real load-dependent limiting; size only appeared to matter in these tests. `--chunks 1` failed 8 of 8 attempts at both rates during this session.
 **Fix:** Rescue now sends 16 kHz mono like Phonetic, and splits into equal chunks of about 40s instead of fixed 15s ones, so there is no tiny tail. Added `--chunks N` and `--file WAV`, because the next recording overwrites `/tmp/phonetic_debug.wav`.
-**Commit:** `<sha>`
+**Commit:** `e809b49`
 
 ## 2026-09-30 — builtin-audio-profile-guard
 
