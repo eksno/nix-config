@@ -38,6 +38,10 @@
     environmentFile = "/home/eksno/.config/phonetic/config.env";
   };
 
+  # Terraria ships a native Linux build, so no Proton setup is needed.
+  # 32-bit graphics/audio come from lib/desktop.
+  programs.steam.enable = true;
+
   programs.nix-ld.enable = true;
   programs.nix-ld.libraries = with pkgs; [
     libsecret
