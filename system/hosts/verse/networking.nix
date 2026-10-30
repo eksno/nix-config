@@ -42,8 +42,8 @@
   ################################################################
   networking.networkmanager = {
     enable = true;
-    # "default" lets DHCP-provided DNS work (needed for captive portals)
-    # while nameservers below are appended as fallback
+    # "default" lets DHCP-provided DNS work (needed for captive portals);
+    # cloudflare-dns.nix swaps uplinks to Cloudflare once online
     dns = "default";
   };
 
@@ -72,7 +72,7 @@
   services.tailscale.enable = true;
 
   ################################################################
-  # DNS (appended after DHCP-provided servers)
+  # DNS fallback (appended after per-connection servers)
   ################################################################
   networking.nameservers = [
     "1.1.1.1"
