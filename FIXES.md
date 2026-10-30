@@ -4,6 +4,20 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-10-31 — phonetic-rescue-chunks-answered-as-chat
+
+**Symptom:** `phonetic-rescue` output ended in chat replies ("Sure, I understand your point...", shopping and fitness tips) instead of the end of the recording. Only some chunks did it, always the last ones.
+**Affected:** verse/eksno. `system/users/eksno/programs/phonetic-rescue.nix`. Tested on one 121.9s, 44.1 kHz recording.
+**Root cause:** Not fully established. Replies track the fixed 15s split, which cut this recording at 105s and left a 1.9s tail: chunks 8 and 9 were answered in 8 of 8 runs. Voxtral is a chat model, so a chunk it does not hear as dictation can get a reply, and the system prompt does not prevent that.
+**Investigation:**
+1. Suspected the 44.1 kHz send rate, since Phonetic sends 16 kHz and rescue did not. One 16 kHz run with 9 equal chunks was clean.
+2. Added 16 kHz and kept the 15s split: still answered in 3 of 3 runs, so the rate alone was **not** the reply cause. Old build also 3 of 3.
+3. Same audio with `--chunks 3` and `--chunks 5` at 16 kHz was clean. Removed 16 kHz on that evidence, which was a **wrong turn**: every chunk of 2.1 MB to 3.6 MB at 44.1 kHz then failed 8 of 8 attempts with 429, across 9 runs.
+4. Restored 16 kHz. Default (4 chunks), `--chunks 3` and `--chunks 5` gave 9 of 9 clean runs with no 429s, and all reached the true ending ("take charge, you know?").
+5. Assumed a fixed size limit behind the 429. **Refuted** by the daemon journal: WAVs up to 13.8 MB returned 200, while 3.9 MB, 4.6 MB and 7.0 MB returned 429. The 429 is real load-dependent limiting; size only appeared to matter in these tests. `--chunks 1` failed 8 of 8 attempts at both rates during this session.
+**Fix:** Rescue now sends 16 kHz mono like Phonetic, and splits into equal chunks of about 40s instead of fixed 15s ones, so there is no tiny tail. Added `--chunks N` and `--file WAV`, because the next recording overwrites `/tmp/phonetic_debug.wav`.
+**Commit:** `<sha>`
+
 ## 2026-09-30 — builtin-audio-profile-guard
 
 **Symptom:** Built-in card shown as `Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2) / off`. No Speaker sink, no default sink. Fourth time (2026-04-25, 08-26, 09-25).

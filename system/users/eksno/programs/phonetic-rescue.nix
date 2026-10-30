@@ -22,7 +22,7 @@
 # cost of hand-mirroring two small constants (DEFAULT_MODEL,
 # DEFAULT_SYSTEM_PROMPT) that only matter if a profile leaves them blank.
 #
-# Usage: phonetic-rescue [PROFILE_NAME]
+# Usage: phonetic-rescue [PROFILE_NAME] [--chunks N] [--file WAV]
 # Prints ONLY the absolute path of the rescued transcript (/tmp/phonetic-*.txt)
 # to stdout; everything else goes to stderr.
 let
@@ -41,16 +41,24 @@ let
     Phonetic's Python package, so it keeps working across Phonetic upgrades that
     change internal module layout.
     
-    Usage: phonetic-rescue [PROFILE_NAME]
+    Usage: phonetic-rescue [PROFILE_NAME] [--chunks N] [--file WAV]
       PROFILE_NAME defaults to whichever profile was last triggered, per
       /tmp/phonetic_startup.log.
+      --chunks N splits the recording into N equal chunks. Defaults to as many
+      as give about PHONETIC_RESCUE_CHUNK_SECS (default 40s) each. --chunks 1
+      sends it whole.
+      --file WAV rescues a saved copy instead of /tmp/phonetic_debug.wav, which
+      the next recording overwrites.
     
     Prints ONLY the absolute path of the rescued transcript to stdout; all
     progress/diagnostics go to stderr.
     """
+    import argparse
+    import array
     import base64
     import io
     import json
+    import math
     import os
     import re
     import sys
@@ -65,7 +73,11 @@ let
     CONFIG_DIR = os.path.expanduser("~/.config/phonetic")
     CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
     
-    CHUNK_SECS = float(os.environ.get("PHONETIC_RESCUE_CHUNK_SECS", "15"))
+    # Mirrors phonetic.transcribe._DOWNSAMPLE_RATE. Chunks of 2 MB+ at the capture
+    # rate kept drawing 429s while the same audio at 16 kHz passed. See FIXES.md.
+    SEND_RATE = 16000
+    # 15s chunks got answered instead of transcribed. See FIXES.md.
+    CHUNK_SECS = float(os.environ.get("PHONETIC_RESCUE_CHUNK_SECS", "40"))
     MAX_ATTEMPTS = 8
     
     # Mirrors phonetic.constants.DEFAULT_MODEL / DEFAULT_SYSTEM_PROMPT — kept in
@@ -151,6 +163,27 @@ let
             params = w.getparams()
             frames = w.readframes(w.getnframes())
         return params, frames
+    
+    
+    def to_send_audio(params, frames):
+        """Render <=16 kHz mono, like phonetic.transcribe._to_send_audio."""
+        if params.framerate <= SEND_RATE or params.sampwidth != 2:
+            return params, frames
+        src = array.array("h", frames)[:: params.nchannels]
+        n = len(src)
+        new_n = int(n * SEND_RATE / params.framerate)
+        dst = array.array("h", bytes(new_n * 2))
+        step = (n - 1) / max(new_n - 1, 1)
+        for i in range(new_n):
+            pos = i * step
+            lower = int(pos)
+            upper = min(lower + 1, n - 1)
+            frac = pos - lower
+            dst[i] = int(src[lower] * (1 - frac) + src[upper] * frac)
+        return (
+            params._replace(nchannels=1, framerate=SEND_RATE, nframes=new_n),
+            dst.tobytes(),
+        )
     
     
     def write_wav_chunk(params, frames, start_frame, end_frame):
@@ -245,17 +278,31 @@ let
         return "[[UNRECOVERABLE SEGMENT]]"
     
     
+    def positive_int(value):
+        n = int(value)
+        if n < 1:
+            raise argparse.ArgumentTypeError("must be at least 1")
+        return n
+    
+    
+    def parse_args():
+        parser = argparse.ArgumentParser(
+            description=__doc__,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        parser.add_argument("profile", nargs="?")
+        parser.add_argument("--chunks", type=positive_int)
+        parser.add_argument("--file", default=DEBUG_WAV)
+        return parser.parse_args()
+    
+    
     def main():
-        if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
-            print(__doc__)
-            return
+        args = parse_args()
     
-        override = sys.argv[1] if len(sys.argv) > 1 else None
+        if not os.path.exists(args.file):
+            fail(f"no recording to rescue — {args.file} does not exist")
     
-        if not os.path.exists(DEBUG_WAV):
-            fail(f"no recording to rescue — {DEBUG_WAV} does not exist")
-    
-        profile_name = override or last_triggered_profile()
+        profile_name = args.profile or last_triggered_profile()
         profile = load_profile(profile_name)
         log(f"using profile {profile.get('name')!r}")
     
@@ -269,12 +316,13 @@ let
                 "falling back to profile.model for a best-effort rescue"
             )
     
-        params, frames = read_wav(DEBUG_WAV)
+        params, frames = read_wav(args.file)
         duration = params.nframes / params.framerate
-        log(f"rescuing {DEBUG_WAV} ({duration:.1f}s, {params.framerate}Hz)")
+        log(f"rescuing {args.file} ({duration:.1f}s, {params.framerate}Hz)")
+        params, frames = to_send_audio(params, frames)
     
-        chunk_frames = int(CHUNK_SECS * params.framerate)
-        n_chunks = (params.nframes + chunk_frames - 1) // chunk_frames
+        n_chunks = args.chunks or max(math.ceil(duration / CHUNK_SECS), 1)
+        chunk_frames = max(math.ceil(params.nframes / n_chunks), 1)
         parts = []
         for i, start in enumerate(range(0, params.nframes, chunk_frames)):
             end = min(start + chunk_frames, params.nframes)
