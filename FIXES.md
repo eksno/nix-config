@@ -4,6 +4,20 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-10-31 — discord-h264-video-error-2012
+
+**Symptom:** Discord webcam of a friend never loads and ends in error 2012. His H.265 screen share could still play. Audio works.
+**Affected:** verse/eksno. `system/users/eksno/programs/default.nix`. Discord 1.0.158.
+**Root cause:** `discord_desktop_core` hardcodes `libopenh264-2.5.1-linux64.7.so`, but the web client downloads `libopenh264-2.7.0-linux64.8.so` and deletes other files in `~/.config/discord/discord_asset_cache/openh264` at startup. Hardware H.264 also fails here (`VaapiVideoDecoder: failed initializing VaapiWrapper for profile h264 main`), so nothing can decode. Log signature: `avcodec_open2 error: -1313558101`. Fixed upstream by nixpkgs#581099.
+**Investigation:**
+1. Saw packets arriving with 0 frames decoded, so ruled out network and sender.
+2. **Wrong turn:** read the `[stream]` connection as the webcam and called it fixed. The webcam is `[default]`; `[stream]` is the screen share, which used hardware H.265.
+3. `vainfo` shows H.264 decode support, so the hardware failure is inside Discord. Still unexplained, and it does not block the fix.
+4. Installed OpenH264 2.5.1 from Cisco by hand. **Dead end:** Discord deleted it as "unused" at next startup (`OpenH264 cleanup: Deleted unused file`), and it was never opened in a running session. Same cleanup had removed it on 2026-10-29.
+5. Toggling hardware acceleration and restarting did not fix the webcam. The operator found the nixpkgs thread and PR.
+**Fix:** Overlay backports the PR: rewrites the filename in `core.asar` to 2.7.0. Both names have equal length, so asar offsets hold. Drop the overlay once the pin includes the PR.
+**Commit:** `<sha>`
+
 ## 2026-10-31 — phonetic-rescue-chunks-answered-as-chat
 
 **Symptom:** `phonetic-rescue` output ended in chat replies ("Sure, I understand your point...", shopping and fitness tips) instead of the end of the recording. Only some chunks did it, always the last ones.
