@@ -16,7 +16,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 4. Installed OpenH264 2.5.1 from Cisco by hand. **Dead end:** Discord deleted it as "unused" at next startup (`OpenH264 cleanup: Deleted unused file`), and it was never opened in a running session. Same cleanup had removed it on 2026-10-29.
 5. Toggling hardware acceleration and restarting did not fix the webcam. The operator found the nixpkgs thread and PR.
 **Fix:** Overlay backports the PR: rewrites the filename in `core.asar` to 2.7.0. Both names have equal length, so asar offsets hold. Drop the overlay once the pin includes the PR.
-**Commit:** `<sha>`
+**Commit:** `005c3c5`
 
 ## 2026-10-31 — phonetic-rescue-chunks-answered-as-chat
 
