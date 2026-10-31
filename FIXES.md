@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-10-31 — mako-not-rendering-again-after-edp1-mirror (durable restart in glasses watcher)
+
+**Symptom:** "seems like notis arent working (for phonetic at least)". No toasts from Phonetic or anything else since login.
+**Affected:** host `lewis` / user `jorge`; `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh:106` (fix), mako runtime state.
+**Root cause:** Recurrence of the 2026-08-27 entry, now deterministic. mako starts under its user unit at login (10:10:27, same second as Hyprland) and binds its layer surface to the output that is current at that moment. A few seconds later the glasses watcher's `apply_topology` turns eDP-1 into a mirror of HDMI-A-1 (same mechanism as the 2026-10-24 windowless-Chrome entry). mako keeps owning `org.freedesktop.Notifications` and queues everything, but never creates a `namespace: notifications` layer on HDMI-A-1 again, so nothing renders. Every login since the mirror watcher landed has been like this; it only got noticed when Phonetic's toasts were missed.
+**Investigation:**
+1. Grepped FIXES.md first → 2026-08-27 entry gave the exact one-line test. `pgrep -a mako` → PID 3602 alive; `systemctl --user status mako` → active under its unit this time (unlike August), so a plain unit restart would work.
+2. `busctl` GetNameOwner → `:1.37` (mako). `makoctl mode` → `default`, not DND. `makoctl list` → `Notification 21: Phonetic, urgency low` stuck in the queue — the persistent recording toast, never shown.
+3. Decisive check: `notify-send -t 8000` then `hyprctl layers` while it was live → HDMI-A-1 had only `namespace: waybar`. No notifications layer. Accepted, queued, not rendered.
+4. `hyprctl monitors -j` → only `HDMI-A-1` (eDP-1 is a mirror, so hidden). `journalctl --user -u mako -b` → started 10:10:27, nothing else; mako logs nothing when it loses its output.
+**Fix:** Runtime: `systemctl --user restart mako` → new PID immediately created `Layer …: xywh: 1600 0 320 62, namespace: notifications` on HDMI-A-1 and a test notify-send rendered. Durable: `apply_topology` in `glasses-mirror-watcher.sh` now ends with `systemctl --user try-restart mako.service` after `refocus_active_monitor`, so mako is bounced on every topology apply (startup passes at 0/2/5 s and hotplug). `try-restart` is a no-op if mako isn't running. Cost: any live toast at the moment of a hotplug is dropped, which is acceptable since it would not have been drawn on the right output anyway. Takes effect next login (script is symlinked; the running watcher already sourced the old copy).
+**Commit:** _(pending)_
+
 ## 2026-10-24 — stale-last-monitor-after-edp1-mirror-aborts-window-maps
 
 **Symptom:** "nope..": fifth+ recurrence. After login Chrome and Discord run but show no window; this time with the multi-attempt launcher live. Attempts 1 and 2 were windowless, attempt 3 (T+~3.5 min) mapped both — right after Jorge pressed Super+3 / Super+5.

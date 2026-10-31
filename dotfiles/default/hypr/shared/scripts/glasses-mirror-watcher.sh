@@ -105,6 +105,12 @@ apply_topology() {
     hyprctl eval "$lua" >/dev/null 2>&1
     sleep 1
     refocus_active_monitor
+    # mako binds its layer surface to whatever output is current when it starts
+    # and never re-binds after eDP-1 becomes a mirror: it keeps owning the bus
+    # and queueing notifications but draws nothing (FIXES.md 2026-08-27,
+    # 2026-10-31). Bounce it after every topology change so it re-binds to the
+    # surviving output. try-restart is a no-op when the unit isn't running.
+    systemctl --user try-restart mako.service >/dev/null 2>&1 || true
 }
 
 # Apply at session start (covers monitors already plugged in at login). This
