@@ -13,7 +13,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 3. Decisive check: `notify-send -t 8000` then `hyprctl layers` while it was live → HDMI-A-1 had only `namespace: waybar`. No notifications layer. Accepted, queued, not rendered.
 4. `hyprctl monitors -j` → only `HDMI-A-1` (eDP-1 is a mirror, so hidden). `journalctl --user -u mako -b` → started 10:10:27, nothing else; mako logs nothing when it loses its output.
 **Fix:** Runtime: `systemctl --user restart mako` → new PID immediately created `Layer …: xywh: 1600 0 320 62, namespace: notifications` on HDMI-A-1 and a test notify-send rendered. Durable: `apply_topology` in `glasses-mirror-watcher.sh` now ends with `systemctl --user try-restart mako.service` after `refocus_active_monitor`, so mako is bounced on every topology apply (startup passes at 0/2/5 s and hotplug). `try-restart` is a no-op if mako isn't running. Cost: any live toast at the moment of a hotplug is dropped, which is acceptable since it would not have been drawn on the right output anyway. Takes effect next login (script is symlinked; the running watcher already sourced the old copy).
-**Commit:** _(pending)_
+**Commit:** `4348a34`
 
 ## 2026-10-24 — stale-last-monitor-after-edp1-mirror-aborts-window-maps
 
