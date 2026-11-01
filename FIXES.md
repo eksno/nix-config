@@ -15,7 +15,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 3. Cloned upstream and found `c730630` already explains and fixes it. Unreleased commits do not change the version string: both builds report 1.0.1.
 4. Sent 4 failed recordings whole as MP3, 3 times each: 12 of 12 returned 200 in about 3 to 7s, with no chat replies. The new build's `transcribe()` also returned 200 on the 228.7s recording (915 KB MP3 versus 7.3 MB WAV).
 **Fix:** `nix flake update phonetic` only. nixpkgs pin unchanged; closure diff is Phonetic alone.
-**Commit:** `<sha>`
+**Commit:** `babbddf`
 
 ## 2026-10-31 — discord-h264-video-error-2012
 
