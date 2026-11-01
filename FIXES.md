@@ -4,6 +4,19 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
 
+## 2026-11-01 — phonetic-429-is-a-request-size-limit
+
+**Symptom:** Longer Phonetic recordings fail with `OpenRouter 429: Provider returned error`, and only `phonetic-rescue` recovers them. Failed at 76s, 122s, 147s and 229s.
+**Affected:** verse/eksno (and lewis/jorge, same lock). `flake.lock`, input `phonetic`.
+**Root cause:** Since 2026-09-18 the provider rejects large request bodies with a 429 that reads like a rate limit. Phonetic sent base64 WAV. Upstream `c730630` sends 32 kbps MP3 instead, but the pin was still `5acf86a` (2026-08-18).
+**Investigation:**
+1. Read the 429 text ("temporarily rate-limited upstream") at face value and built retries and chunking around it in `phonetic-rescue`. **Wrong direction**, though it did recover recordings because small chunks fit under the limit.
+2. Rescue tests fit a size limit: chunks up to 1.3 MB passed and chunks from 2.1 MB failed every attempt, but pre-2026-09-18 journal entries misled me into rejecting that.
+3. Cloned upstream and found `c730630` already explains and fixes it. Unreleased commits do not change the version string: both builds report 1.0.1.
+4. Sent 4 failed recordings whole as MP3, 3 times each: 12 of 12 returned 200 in about 3 to 7s, with no chat replies. The new build's `transcribe()` also returned 200 on the 228.7s recording (915 KB MP3 versus 7.3 MB WAV).
+**Fix:** `nix flake update phonetic` only. nixpkgs pin unchanged; closure diff is Phonetic alone.
+**Commit:** `<sha>`
+
 ## 2026-10-31 — discord-h264-video-error-2012
 
 **Symptom:** Discord webcam of a friend never loads and ends in error 2012. His H.265 screen share could still play. Audio works.
@@ -28,7 +41,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 2. Added 16 kHz and kept the 15s split: still answered in 3 of 3 runs, so the rate alone was **not** the reply cause. Old build also 3 of 3.
 3. Same audio with `--chunks 3` and `--chunks 5` at 16 kHz was clean. Removed 16 kHz on that evidence, which was a **wrong turn**: every chunk of 2.1 MB to 3.6 MB at 44.1 kHz then failed 8 of 8 attempts with 429, across 9 runs.
 4. Restored 16 kHz. Default (4 chunks), `--chunks 3` and `--chunks 5` gave 9 of 9 clean runs with no 429s, and all reached the true ending ("take charge, you know?").
-5. Assumed a fixed size limit behind the 429. **Refuted** by the daemon journal: WAVs up to 13.8 MB returned 200, while 3.9 MB, 4.6 MB and 7.0 MB returned 429. The 429 is real load-dependent limiting; size only appeared to matter in these tests. `--chunks 1` failed 8 of 8 attempts at both rates during this session.
+5. Assumed a fixed size limit behind the 429, then wrongly called that refuted because the journal showed WAVs up to 13.8 MB returning 200. **Correction:** those predate the provider limit of 2026-09-18, so the 429 is a request-size limit. See `phonetic-429-is-a-request-size-limit` above. `--chunks 1` failed 8 of 8 attempts at both rates during this session.
 **Fix:** Rescue now sends 16 kHz mono like Phonetic, and splits into equal chunks of about 40s instead of fixed 15s ones, so there is no tiny tail. Added `--chunks N` and `--file WAV`, because the next recording overwrites `/tmp/phonetic_debug.wav`.
 **Commit:** `e809b49`
 

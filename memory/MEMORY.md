@@ -52,6 +52,7 @@
 ### upstream constraints
 
 - [Breezy productivity-tier paywall](breezy-license-paywall.md) — why `breezy-gnome` was abandoned; what stays installed as fallback
+- [Phonetic 429 means request too large](phonetic-429-is-request-size-limit.md) — when Phonetic or `phonetic-rescue` reports a 429; retrying does not help
 
 ## feedback
 
