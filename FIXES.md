@@ -15,7 +15,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 5. `Actions::moveCursor` and `Actions::focus(window)` do not need one, so both work from this state. `hyprctl dispatch "hl.dsp.workspace.move({ workspace = '99', monitor = 'HDMI-A-1' })"` returned `Workspace not found`, which proves the call parses.
 6. Not reproduced end to end: forcing the connector off from software risks the mirror crash in the 2026-08-16 entry. Logic was tested with a stubbed `hyprctl` replaying the post-unplug state (stranded workspaces, stale window, no windows, healthy).
 **Fix:** `apply_topology` now runs `rescue_orphaned_workspaces`: any workspace whose monitor is not active moves to the first active monitor, then focus returns to the last focused window (tracked from `activewindowv2`) or the first stranded window. `refocus_active_monitor` warps the cursor to the monitor centre when nothing is focused, because that path does set the focused monitor.
-**Commit:** `<sha>`
+**Commit:** `98c5beb`
 
 ## 2026-10-31 — mako-not-rendering-again-after-edp1-mirror (durable restart in glasses watcher)
 
