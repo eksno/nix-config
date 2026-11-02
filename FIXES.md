@@ -2,6 +2,21 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-11-02 — workspaces-stranded-when-mirror-source-unplugged
+
+**Symptom:** Unplugging the VG258 left the laptop on an empty workspace: no windows, and workspace binds did nothing. Replugging brought everything back.
+**Affected:** host `lewis` / user `jorge`; `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh` (`rescue_orphaned_workspaces`, `refocus_active_monitor`), Hyprland 0.56.2 `src/output/Monitor.cpp` `CMonitor::onDisconnect`.
+**Root cause:** Upstream ordering bug, exposed by eDP-1 mirroring HDMI-A-1. `onDisconnect` picks `BACKUPMON` from `monitorState()->monitors()`, which excludes mirrors, and only then calls `setMirror("")` on eDP-1. With eDP-1 as the only other output `BACKUPMON` is null, so no workspace is moved and the focused monitor is reset. eDP-1 returns on a new empty workspace 1 while the real workspaces stay on the dead output. Every `hl.dsp.focus({ workspace = N })` then fails in `resolveWorkspaceForChange` because there is no focused monitor. The watcher's existing refocus cannot help: `tryMoveFocusToMonitor` returns early when no monitor is focused, and still reports success.
+**Investigation:**
+1. `hyprland.log` at unplug: `Disconnecting Monitor HDMI-A-1 was on workspace 4`, `New monitor: WORKSPACEID 1, exists: 0`, `Removed monitor HDMI-A-1!`, and no `moveWorkspaceToMonitor` lines. Then `Keybind triggered` / `Lua warning (no_target): Bad workspace` for every Super+F and Super+G.
+2. Replug log: `moveWorkspaceToMonitor: Moving 4/5/2/3 to monitor 1`, so the workspaces had survived and were only stranded. Nothing was lost.
+3. Read v0.56.2 source at the running commit: confirmed the `BACKUPMON` then `setMirror` order and the mirror filter in `MonitorState.cpp`.
+4. Wrong assumption: the 2026-10-24 refocus looked like it should cover this. The log shows the watcher did run, and `monitorremoved` plus `monitorremovedv2` both match its case so it ran twice, yet the binds kept failing. Source explains it: `Actions::focusMonitor` needs an existing focused monitor.
+5. `Actions::moveCursor` and `Actions::focus(window)` do not need one, so both work from this state. `hyprctl dispatch "hl.dsp.workspace.move({ workspace = '99', monitor = 'HDMI-A-1' })"` returned `Workspace not found`, which proves the call parses.
+6. Not reproduced end to end: forcing the connector off from software risks the mirror crash in the 2026-08-16 entry. Logic was tested with a stubbed `hyprctl` replaying the post-unplug state (stranded workspaces, stale window, no windows, healthy).
+**Fix:** `apply_topology` now runs `rescue_orphaned_workspaces`: any workspace whose monitor is not active moves to the first active monitor, then focus returns to the last focused window (tracked from `activewindowv2`) or the first stranded window. `refocus_active_monitor` warps the cursor to the monitor centre when nothing is focused, because that path does set the focused monitor.
+**Commit:** `<sha>`
+
 ## 2026-10-31 — mako-not-rendering-again-after-edp1-mirror (durable restart in glasses watcher)
 
 **Symptom:** "seems like notis arent working (for phonetic at least)". No toasts from Phonetic or anything else since login.

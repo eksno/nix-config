@@ -30,6 +30,13 @@
 # next input event; every window created meanwhile is refused with
 # "mapWindow: no valid monitor/workspace". After each apply we therefore focus
 # the first ACTIVE (non-mirror) monitor so new windows have somewhere to map.
+#
+# Side effect to undo (FIXES.md 2026-11-02): unplugging the source of a mirror
+# strands everything. CMonitor::onDisconnect picks its backup monitor BEFORE it
+# un-mirrors eDP-1, finds none, so it neither moves the workspaces nor keeps a
+# focused monitor. eDP-1 comes back on an empty workspace, the real workspaces
+# sit on the dead output, and every workspace bind fails with "Bad workspace".
+# rescue_orphaned_workspaces moves them over and restores focus.
 
 set -uo pipefail
 
@@ -62,11 +69,54 @@ mon() {
 
 # Re-point Hyprland's "last monitor" at a real output. `hyprctl monitors`
 # (without `all`) lists only active, non-mirror monitors.
+#
+# hl.dsp.focus({ monitor }) is a no-op when NO monitor is focused, which is the
+# state a disconnect leaves behind. A cursor warp goes through input handling,
+# which does set the focused monitor, so use it in that case.
 refocus_active_monitor() {
-    local m
-    m="$(hyprctl monitors -j 2>/dev/null | jq -r '.[0].name // empty' 2>/dev/null)"
+    local mons m target
+    mons="$(hyprctl monitors -j 2>/dev/null)" || return 0
+    m="$(jq -r '.[0].name // empty' <<<"$mons" 2>/dev/null)"
     [[ -n "$m" ]] || return 0
-    hyprctl dispatch "hl.dsp.focus({ monitor = '$m' })" >/dev/null 2>&1
+    if [[ "$(jq -r 'any(.[]; .focused)' <<<"$mons" 2>/dev/null)" == "true" ]]; then
+        hyprctl dispatch "hl.dsp.focus({ monitor = '$m' })" >/dev/null 2>&1
+    else
+        target="$(jq -r '.[0] | "x = \(.x + (.width / .scale / 2 | floor)), y = \(.y + (.height / .scale / 2 | floor))"' <<<"$mons" 2>/dev/null)"
+        hyprctl dispatch "hl.dsp.cursor.move({ $target })" >/dev/null 2>&1
+    fi
+}
+
+# Move workspaces stranded on a dead output onto the first active monitor, then
+# bring back the window that had focus (or the first stranded window). Focusing
+# it also switches eDP-1 off the empty workspace Hyprland gave it.
+last_window=""
+rescue_orphaned_workspaces() {
+    local mons workspaces target orphans id lastwindow fallback="" addr
+    mons="$(hyprctl monitors -j 2>/dev/null)" || return 0
+    workspaces="$(hyprctl workspaces -j 2>/dev/null)" || return 0
+    target="$(jq -r '.[0].name // empty' <<<"$mons" 2>/dev/null)"
+    [[ -n "$target" ]] || return 0
+
+    orphans="$(jq -r --argjson mons "$mons" \
+        '($mons | map(.name)) as $active
+         | .[] | select(.id > 0 and (.monitor as $m | $active | index($m) | not))
+         | "\(.id) \(if .windows > 0 then .lastwindow else "" end)"' \
+        <<<"$workspaces" 2>/dev/null)"
+    [[ -n "$orphans" ]] || return 0
+
+    while read -r id lastwindow; do
+        hyprctl dispatch "hl.dsp.workspace.move({ workspace = '$id', monitor = '$target' })" >/dev/null 2>&1
+        [[ -z "$fallback" && -n "${lastwindow:-}" ]] && fallback="$lastwindow"
+    done <<<"$orphans"
+
+    refocus_active_monitor
+    addr="$fallback"
+    if [[ -n "$last_window" ]] && hyprctl clients -j 2>/dev/null \
+        | jq -e --arg a "$last_window" 'any(.[]; .address == $a)' >/dev/null 2>&1; then
+        addr="$last_window"
+    fi
+    [[ -n "$addr" ]] && hyprctl dispatch "hl.dsp.focus({ window = 'address:$addr' })" >/dev/null 2>&1
+    return 0
 }
 
 apply_topology() {
@@ -104,6 +154,7 @@ apply_topology() {
     fi
     hyprctl eval "$lua" >/dev/null 2>&1
     sleep 1
+    rescue_orphaned_workspaces
     refocus_active_monitor
     # mako binds its layer surface to whatever output is current when it starts
     # and never re-binds after eDP-1 becomes a mirror: it keeps owning the bus
@@ -132,6 +183,11 @@ done &
 # so debounce briefly before re-applying.
 socat -U - "UNIX-CONNECT:$socket" | while IFS= read -r line; do
     case "$line" in
+        # Remember the focused window for rescue_orphaned_workspaces. A disconnect
+        # reports an empty window, which must not overwrite it.
+        activewindowv2\>\>?*)
+            last_window="0x${line#activewindowv2>>}"
+            ;;
         monitoradded*|monitorremoved*)
             sleep 1
             apply_topology

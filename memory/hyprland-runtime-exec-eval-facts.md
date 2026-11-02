@@ -2,7 +2,7 @@
 type: project
 title: Hyprland 0.56 Lua-config runtime facts (exec, eval, cgroups, stale last monitor)
 created: 2026-10-23
-updated: 2026-10-24
+updated: 2026-11-02
 ---
 
 Verified live on lewis (Hyprland 0.56.2, Lua config, uwsm session) while debugging the
@@ -16,6 +16,11 @@ windowless Chrome/Discord startup (FIXES.md 2026-10-20, 10-24).
   fixes it for later windows. Workaround: `hyprctl dispatch "hl.dsp.focus({ monitor = '<name>' })"` on
   the first entry of `hyprctl monitors -j` (active, non-mirror monitors only). Monitor by numeric id
   (`monitor = 1`) is "monitor not found"; use the name.
+- **Unplugging a mirror's source strands all workspaces and clears the focused monitor.** `onDisconnect`
+  chooses its backup monitor before un-mirroring, so with eDP-1 as a mirror none is found. In that state
+  `hl.dsp.focus({ monitor })` silently does nothing and workspace binds fail with `Bad workspace`.
+  `hl.dsp.cursor.move({ x, y })` and `hl.dsp.focus({ window = 'address:0x...' })` both recover it.
+  Move stranded workspaces with `hl.dsp.workspace.move({ workspace = 'N', monitor = 'NAME' })`.
 - `hyprctl eval "hl.monitor({...})"` returns `ok` but changes NOTHING at runtime: `hyprctl monitors all -j`
   `mirrorOf`/`x` were identical before and after both a mirror rule and a standalone rule, and socket2
   emitted no `monitoradded/monitorremoved`. Eval'd monitor rules only take effect on Hyprland's next
