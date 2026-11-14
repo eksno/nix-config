@@ -8,9 +8,9 @@ hl.bind(mainMod .. " + q", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + w", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + e", hl.dsp.layout("togglesplit"))
 
--- Run Menu (run and eval tofi run)
+-- Run Menu (launch commands, or calculate: "38/4" -> result, Enter copies)
 hl.bind("SUPER + SUPER_L",
-  hl.dsp.exec_cmd([[pkill tofi-run || $(tofi-run --font /usr/share/fonts/noto/NotoSansMono-Regular.ttf)]]),
+  hl.dsp.exec_cmd([[pkill tofi-run || pkill -x tofi || ~/.config/hypr/shared/scripts/run-menu.sh]]),
   { release = true })
 
 -- Screenshot — wayshot+slurp+magick because grim AND grimblast AND

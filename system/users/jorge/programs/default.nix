@@ -166,6 +166,7 @@
     mako # notifications
     libnotify # Required by dunst
     tofi # minimalist app launcher
+    libqalculate # qalc: calculator behind the Super run menu
     grim # screenshot utility
     slurp # region selection
     grimblast # hyprland screenshot helper (handles fractional scaling)
