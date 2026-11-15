@@ -46,6 +46,7 @@
 - [NixOS rebuild flow](nixos-rebuild-flow.md) — `update.sh` quirks (`git add .` before flake), `--impure`, dotfile activation script, fast-iteration without flake bumps
 - [Host context detection protocol](nixos-host-context-protocol.md) — `fastfetch` first (mandatory), then host/user → directory mapping
 - [lewis host profile](lewis-host-profile.md) — Intel Arc, Hyprland primary, battery cap 85%, primary dev box
+- [nixpkgs bump past 2026-10-14 breaks lewis](nixpkgs-2026-11-bump-breakages.md) — PENDING: withUWSM, removed Hyprland wrapper, ags dropped from nixpkgs. Read before any `update.sh` / flake bump.
 - [lewis freezes on uncached local builds](lewis-local-builds-freeze-desktop.md) — fresh nixpkgs → scipy etc. compile locally and lock up Hyprland; dry-run first, then `--max-jobs 1 --cores 4`
 - [Phonetic mic dead / no audio sources](audio-wireplumber-card-off.md) — recurring on lewis: WirePlumber leaves the SOF card on profile `off`, PipeWire shows zero Sources. `wpctl status` to confirm, `systemctl --user restart wireplumber` to fix. Don't re-investigate kernel/UCM.
 - [verse 30s boot stall = Intel VMD + NVMe timeout](verse-nvme-vmd-boot-stall.md) — the Catppuccin screen with a lone `_` is a themed empty VT during initrd, NOT a Hyprland/SDDM hang. Fix is a BIOS setting.
