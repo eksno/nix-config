@@ -99,6 +99,7 @@ in
         ${linkDir "mako" "$cfg/mako"}
         ${linkDir "btop" "$cfg/btop"}
         ${linkDir "tofi" "$cfg/tofi"}
+        ${linkDir "rofi" "$cfg/rofi"}
         ${linkDir "waybar" "$cfg/waybar"}
         ${linkDir "eww" "$cfg/eww"}
         ${linkDir "xdg-desktop-portal" "$cfg/xdg-desktop-portal"}

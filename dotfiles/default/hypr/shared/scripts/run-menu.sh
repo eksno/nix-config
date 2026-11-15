@@ -1,40 +1,23 @@
 #!/usr/bin/env bash
-# Super-key run menu with Google-style calculator.
+# Super-key run menu with a Google-style live calculator.
 #
-#   - Input whose first word is a command on $PATH  -> launched (old behaviour).
-#   - Anything else (e.g. "38/4", "sqrt(2)*pi", "20% of 150", "5 ft to cm")
-#     -> evaluated with qalc and shown back in tofi as "38/4 = 9.5".
-#     Enter copies the result to the clipboard; Esc dismisses.
+# One box: type a command and Enter runs it (as before), or type maths
+# ("38/4", "sqrt(2)*pi", "5 ft to cm", "100 usd to mxn") and the answer shows
+# live as the top row ("= 9.5"). Enter on that row copies it.
 #
-# Falls back to python3 for plain arithmetic if qalc isn't installed yet.
+# Needs the patched rofi + rofi-calc from system/users/jorge/programs/rofi.nix
+# (stock combi mode doesn't feed input to rofi-calc). Until that generation is
+# switched in, fall back to the old plain tofi-run menu.
 
-font=/usr/share/fonts/noto/NotoSansMono-Regular.ttf
+theme="$HOME/.config/rofi/run-menu.rasi"
 
-input=$(tofi-run --font "$font" --require-match=false) || exit 0
-[ -z "${input// }" ] && exit 0
-
-first=${input%% *}
-if command -v -- "$first" >/dev/null 2>&1; then
-  exec setsid -f sh -c "$input"
+if ! command -v rofi >/dev/null 2>&1 || [ ! -e "$theme" ]; then
+  exec sh -c "$(tofi-run)"
 fi
 
-if command -v qalc >/dev/null 2>&1; then
-  result=$(qalc -t -- "$input" 2>&1)
-else
-  result=$(python3 -I -c '
-import math, sys
-expr = sys.argv[1].replace("^", "**")
-ns = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}
-try:
-    r = eval(expr, {"__builtins__": {}}, ns)
-    print(int(r) if isinstance(r, float) and r.is_integer() else r)
-except Exception as e:
-    print(f"error: {e}")
-' "$input")
-fi
+# Open on the focused monitor (rofi otherwise picks one itself).
+mon=$(hyprctl -j activeworkspace | sed -n 's/.*"monitor": "\(.*\)",*/\1/p')
 
-[ -z "$result" ] && exit 0
-
-sel=$(printf '%s\n' "$result" | tofi --font "$font" \
-  --prompt-text "$input = " --require-match=false) || exit 0
-[ -n "$sel" ] && printf '%s' "$sel" | wl-copy
+exec rofi -show combi -theme "$theme" ${mon:+-m "$mon"} \
+  -no-history -no-show-match -no-sort \
+  -calc-command "printf %s '{result}' | wl-copy && notify-send -t 1500 'Copied' '{result}'"

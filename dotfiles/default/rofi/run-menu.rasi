@@ -1,0 +1,65 @@
+/* Super run menu: mirrors the old tofi look (fullscreen dim overlay, text
+ * block at 40% / 30%), plus a live calculator row from rofi-calc.
+ * Launched by ~/.config/hypr/shared/scripts/run-menu.sh */
+
+configuration {
+  modes: "combi";
+  combi-modes: "run,calc";
+  combi-hide-mode-prefix: true;
+  display-combi: "run: ";
+  matching: "normal";
+  sort: false;
+}
+
+* {
+  font: "Noto Sans Mono 24";
+  background-color: transparent;
+  text-color: #FFFFFF;
+  accent: #F92672;
+}
+
+window {
+  fullscreen: true;
+  background-color: #000000AA;
+  border: 0;
+  padding: 30% 0 0 40%;
+}
+
+mainbox {
+  children: [ inputbar, listview ];
+  spacing: 25px;
+}
+
+inputbar {
+  children: [ prompt, entry ];
+  spacing: 0;
+}
+
+entry {
+  placeholder: "";
+  cursor-color: #FFFFFF;
+}
+
+listview {
+  lines: 5;
+  fixed-height: false;
+  dynamic: true;
+  scrollbar: false;
+  spacing: 25px;
+}
+
+element {
+  padding: 0;
+}
+
+element-text {
+  background-color: transparent;
+  text-color: inherit;
+  highlight: none;
+}
+
+element selected.normal,
+element selected.active {
+  background-color: transparent;
+  text-color: @accent;
+}

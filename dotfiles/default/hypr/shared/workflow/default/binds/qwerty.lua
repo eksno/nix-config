@@ -8,9 +8,9 @@ hl.bind(mainMod .. " + q", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + w", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + e", hl.dsp.layout("togglesplit"))
 
--- Run Menu (launch commands, or calculate: "38/4" -> result, Enter copies)
+-- Run Menu: rofi run + live calculator ("38/4" -> "= 9.5", Enter copies)
 hl.bind("SUPER + SUPER_L",
-  hl.dsp.exec_cmd([[pkill tofi-run || pkill -x tofi || ~/.config/hypr/shared/scripts/run-menu.sh]]),
+  hl.dsp.exec_cmd([[pkill -x rofi || pkill tofi-run || ~/.config/hypr/shared/scripts/run-menu.sh]]),
   { release = true })
 
 -- Screenshot — wayshot+slurp+magick because grim AND grimblast AND

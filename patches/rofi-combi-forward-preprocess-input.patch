@@ -1,0 +1,30 @@
+diff --git a/source/modes/combi.c b/source/modes/combi.c
+index df32f7a..a1da664 100644
+--- a/source/modes/combi.c
++++ b/source/modes/combi.c
+@@ -298,7 +298,25 @@ static cairo_surface_t *combi_get_icon(const Mode *sw, unsigned int index,
+   return NULL;
+ }
+ 
++static char *combi_preprocess_input_inner(Mode *sw, const char *input);
++
++// Forward the (bang-stripped) input to every enabled sub-mode's own
++// _preprocess_input, so plugins that react to live input (e.g. rofi-calc)
++// work inside combi.
+ static char *combi_preprocess_input(Mode *sw, const char *input) {
++  CombiModePrivateData *pd = mode_get_private_data(sw);
++  char *out = combi_preprocess_input_inner(sw, input);
++  for (unsigned i = 0; i < pd->num_switchers; i++) {
++    if (pd->switchers[i].disable ||
++        pd->switchers[i].mode->_preprocess_input == NULL) {
++      continue;
++    }
++    g_free(mode_preprocess_input(pd->switchers[i].mode, out ? out : ""));
++  }
++  return out;
++}
++
++static char *combi_preprocess_input_inner(Mode *sw, const char *input) {
+   CombiModePrivateData *pd = mode_get_private_data(sw);
+   for (unsigned i = 0; i < pd->num_switchers; i++) {
+     pd->switchers[i].disable = FALSE;

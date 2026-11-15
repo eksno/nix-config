@@ -1,0 +1,113 @@
+diff --git a/src/calc.c b/src/calc.c
+index a5031e9..d8e71a9 100644
+--- a/src/calc.c
++++ b/src/calc.c
+@@ -557,6 +557,8 @@ static char **split_equation(Mode *sw, char *string) {
+         // Strip leading whitespace with `g_strchug()` from the right.
+         result[0] = g_strchomp(string);
+         result[1] = g_strchug(curr + delimiter_len);
++        if (g_str_has_prefix(result[1], "approx. "))
++            result[1] += strlen("approx. ");
+     }
+ 
+     return result;
+@@ -682,23 +684,63 @@ static char *calc_get_display_value(const Mode *sw, unsigned int selected_line,
+     if (selected_line == 0) {
+         if (!pd->config.no_history)
+             return g_strdup("Add to history");
+-        else
+-            return g_strdup("");
++        // Inline mode: show the live result as the row itself ("= 9.5").
++        if (pd->config.terse)
++            return g_strdup_printf("= %s", pd->last_result);
++        char *copy = g_strdup(pd->last_result);
++        char **parts = split_equation((Mode *)sw, copy);
++        char *display = g_strdup_printf("= %s", parts[1]);
++        if (parts[0] == NULL)
++            g_free(parts[1]);
++        free(parts);
++        g_free(copy);
++        return display;
+     }
+     unsigned int real_index =
+         get_real_history_index(pd->history, selected_line);
+     return g_strdup(g_ptr_array_index(pd->history, real_index));
+ }
+ 
+-static int calc_token_match(G_GNUC_UNUSED const Mode *sw,
++// When combined with other modes (rofi -show combi), only show the result row
++// if the input actually looks like maths: it contains a digit, qalc did not
++// complain, and the result is not just the input echoed back ("3 = 3").
++// Otherwise command names like "firefox" would get a bogus "= 0 B" row.
++static gboolean calc_has_useful_result(const CALCModePrivateData *pd) {
++    if (pd->last_result == NULL || *pd->last_result == '\0')
++        return FALSE;
++    if (is_error_string(pd->last_result))
++        return FALSE;
++    if (pd->previous_input == NULL ||
++        strpbrk(pd->previous_input, "0123456789") == NULL)
++        return FALSE;
++    char *copy = g_strdup(pd->last_result);
++    char *eq = strrchr(copy, '=');
++    gboolean useful = TRUE;
++    if (eq != NULL && strchr(copy, '=') == eq) {
++        *eq = '\0';
++        useful = g_strcmp0(g_strstrip(copy), g_strstrip(eq + 1)) != 0;
++    }
++    g_free(copy);
++    return useful;
++}
++
++static int calc_token_match(const Mode *sw,
+                             G_GNUC_UNUSED rofi_int_matcher **tokens,
+-                            G_GNUC_UNUSED unsigned int index) {
++                            unsigned int index) {
++    const CALCModePrivateData *pd =
++        (const CALCModePrivateData *)mode_get_private_data(sw);
++    if (index == 0 && pd->config.no_history)
++        return calc_has_useful_result(pd);
+     return TRUE;
+ }
+ 
+ // It's a hacky way of making rofi show new window titles.
+ extern void rofi_view_reload(void);
+ 
++// Bumped on every new qalc spawn; results from older (superseded) runs are
++// dropped so a slow early keystroke can't overwrite the latest result.
++static guint calc_latest_generation = 0;
++
+ static void process_cb(GObject *source_object, GAsyncResult *res,
+                        gpointer user_data) {
+     GError *error = NULL;
+@@ -730,7 +772,11 @@ static void process_cb(GObject *source_object, GAsyncResult *res,
+         error = NULL;
+     }
+ 
+-    *last_result = g_strndup(stdout_buf, bytes_read - 1);
++    guint generation = GPOINTER_TO_UINT(
++        g_object_get_data(source_object, "calc-generation"));
++    gboolean stale = generation != calc_latest_generation;
++    if (!stale)
++        *last_result = g_strndup(stdout_buf, bytes_read > 0 ? bytes_read - 1 : 0);
+     g_input_stream_close(stdout_stream, NULL, &error);
+ 
+     if (error != NULL) {
+@@ -739,7 +785,8 @@ static void process_cb(GObject *source_object, GAsyncResult *res,
+         error = NULL;
+     }
+ 
+-    rofi_view_reload();
++    if (!stale)
++        rofi_view_reload();
+ }
+ 
+ static char *calc_preprocess_input(Mode *sw, const char *input) {
+@@ -784,6 +831,8 @@ static char *calc_preprocess_input(Mode *sw, const char *input) {
+         g_error_free(error);
+     }
+ 
++    g_object_set_data(G_OBJECT(process), "calc-generation",
++                      GUINT_TO_POINTER(++calc_latest_generation));
+     g_subprocess_wait_check_async(process, NULL, process_cb,
+                                   (gpointer)&pd->last_result);
+ 
