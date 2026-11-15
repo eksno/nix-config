@@ -6,11 +6,13 @@
 # ---- Parse args ----
 do_nix=false
 reconfigure=false
+no_lock=false
 for arg in "$@"; do
     case "$arg" in
         nix) do_nix=true ;;
         reconfigure) reconfigure=true ;;
-        *) echo "Unknown arg: $arg" >&2; echo "Usage: $0 [nix] [reconfigure]" >&2; exit 1 ;;
+        nolock) no_lock=true ;;
+        *) echo "Unknown arg: $arg" >&2; echo "Usage: $0 [nix] [reconfigure] [nolock]" >&2; exit 1 ;;
     esac
 done
 
@@ -107,6 +109,13 @@ elif command -v nmcli >/dev/null 2>&1; then
     fi
 fi
 $metered && echo "⚠  Metered connection detected — skipping 'nix flake update' to save data."
+
+# `nolock`: rebuild against the current flake.lock (no nixpkgs bump). Use when
+# a fresh nixpkgs breaks eval and you just want to apply local changes.
+if $no_lock; then
+    echo "⚠  nolock: skipping 'nix flake update', building against the current flake.lock."
+    metered=true
+fi
 
 # ---- Nix rebuild (dotfiles are deployed via system.activationScripts.dotfiles) ----
 if $do_nix; then

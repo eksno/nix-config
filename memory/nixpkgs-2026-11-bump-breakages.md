@@ -22,4 +22,4 @@ Breakages found, in order (there may be more after #3):
    upstream ags/astal flake as an input.
 
 Lock diff saved at `.scratch/rofi/flake-lock-bump-2026-11-13.diff` (gitignored, may vanish).
-Until migrated, rebuild without bumping: `sudo nixos-rebuild switch --flake ./#lewis --impure`.
+Until migrated, rebuild without bumping: `./update.sh nolock`.
