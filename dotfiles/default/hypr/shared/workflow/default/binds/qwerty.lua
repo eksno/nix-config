@@ -10,7 +10,7 @@ hl.bind(mainMod .. " + e", hl.dsp.layout("togglesplit"))
 
 -- Run Menu: rofi run + live calculator ("38/4" -> "= 9.5", Enter copies)
 hl.bind("SUPER + SUPER_L",
-  hl.dsp.exec_cmd([[pkill -x rofi || pkill tofi-run || ~/.config/hypr/shared/scripts/run-menu.sh]]),
+  hl.dsp.exec_cmd([[~/.config/hypr/shared/scripts/run-menu.sh]]),
   { release = true })
 
 -- Screenshot — wayshot+slurp+magick because grim AND grimblast AND

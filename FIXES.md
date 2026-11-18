@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-11-17 — super-run-menu-slow-open-pkill
+
+**Symptom:** After switching the Super run menu from tofi to rofi (live calculator), it opened with a noticeable delay.
+**Affected:** lewis/jorge, `dotfiles/default/hypr/shared/workflow/default/binds/qwerty.lua:13`, `dotfiles/default/hypr/shared/scripts/run-menu.sh`
+**Root cause:** The bind ran `pkill -x rofi || pkill tofi-run || run-menu.sh` for open/close toggling. `pkill` costs ~120ms per call on lewis (~500 /proc entries scanned), and on open both pkills run and fail before rofi starts. That was 270–400ms from bind exec to rofi's layer surface mapping, vs 110–190ms for the old single-pkill tofi bind.
+**Investigation:**
+1. Timed exec→layer-mapped by polling `hyprctl layers` for the namespace. rofi alone (combi run+calc, run-only and calc-only all similar) maps in 40–60ms; tofi-run alone 13ms. Not rofi's startup.
+2. `WAYLAND_DEBUG=1`: first buffer attach ~56ms after connect, so not a slow first frame either. `no_anim` layer rule for namespace `rofi` was loaded (no configerrors).
+3. Timed the whole bind string: 270–400ms. `time (pkill -x rofi; pkill tofi-run)` = 0.7s. `pkill` ~0.12s each vs `pidof` ~0.005s.
+4. First toggle rewrite used `read -r pid < $XDG_RUNTIME_DIR/rofi.pid`. That always failed because rofi writes the pid **without a trailing newline** (`read` returns 1 at EOF), so a second rofi launched and errored "Failed to set lock on pidfile". The pidfile is also left stale after rofi exits, so the pid must be checked against `/proc/$pid/comm`.
+**Fix:** The bind now just runs `run-menu.sh`. The script toggles via rofi's own pidfile (`pid=$(<file)`, verify `/proc/$pid/comm` = `rofi`, then `kill`), with no pkill. Measured: open 40–70ms, toggle-close 20–30ms, and it still opens with a stale pidfile.
+**Commit:** `<sha>`
+
 ## 2026-11-02 — workspaces-stranded-when-mirror-source-unplugged
 
 **Symptom:** Unplugging the VG258 left the laptop on an empty workspace: no windows, and workspace binds did nothing. Replugging brought everything back.
