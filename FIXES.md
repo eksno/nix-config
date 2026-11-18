@@ -13,7 +13,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 3. Timed the whole bind string: 270–400ms. `time (pkill -x rofi; pkill tofi-run)` = 0.7s. `pkill` ~0.12s each vs `pidof` ~0.005s.
 4. First toggle rewrite used `read -r pid < $XDG_RUNTIME_DIR/rofi.pid`. That always failed because rofi writes the pid **without a trailing newline** (`read` returns 1 at EOF), so a second rofi launched and errored "Failed to set lock on pidfile". The pidfile is also left stale after rofi exits, so the pid must be checked against `/proc/$pid/comm`.
 **Fix:** The bind now just runs `run-menu.sh`. The script toggles via rofi's own pidfile (`pid=$(<file)`, verify `/proc/$pid/comm` = `rofi`, then `kill`), with no pkill. Measured: open 40–70ms, toggle-close 20–30ms, and it still opens with a stale pidfile.
-**Commit:** `<sha>`
+**Commit:** `06c11d7`
 
 ## 2026-11-02 — workspaces-stranded-when-mirror-source-unplugged
 
