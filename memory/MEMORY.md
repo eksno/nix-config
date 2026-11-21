@@ -9,6 +9,9 @@
 
 ## project
 
+- [Chrome blocked by keyring prompt](chrome-keyring-prompt-stall.md) — blank network tabs after login; test keyring before changing profiles or GPU settings
+- [Hyprland runtime exec/eval facts](hyprland-runtime-exec-eval-facts.md) — ROOT CAUSE of windowless Chrome/Discord at login: eDP-1 turning into a mirror leaves a stale "last monitor" and Hyprland aborts every map (`mapWindow: no valid monitor/workspace`) until a focus lands on a real output; also `hyprctl eval hl.monitor` is a runtime no-op, exec children live in the compositor cgroup, runtime exec via `hl.dsp.exec_cmd`
+
 ### xr/ subsystem
 
 - [XR stack overview](xr-stack-overview.md) — entry point: packages, modules, data flow, what does what
@@ -20,6 +23,7 @@
 - [Offline OSS source corpus](xr-research-corpus.md) — `.research/` (~1.8 GB, gitignored): mesa, monado, kernel DRM, Hyprland, wlroots, etc. Grep here before re-fetching.
 - [Mesa wsi_display tracing is disabled](xr-mesa-wsi-debug-disabled.md) — `MESA_VK_WSI_DEBUG=display` is a no-op; the macro is `#if 0`'d at `wsi_common_display.c:99-105`.
 - [Mesa anv first-present atomic_commit returns EBUSY](xr-mesa-anv-ebusy-on-first-present.md) — kernel EBUSY on `DRM_IOCTL_MODE_ATOMIC`; Mesa flattens it to `VK_ERROR_SURFACE_LOST_KHR` at `wsi_common_display.c:3129`. Leading hypothesis: CRTC contention with Hyprland's stale aquamarine binding (unconfirmed).
+- [Direct-mode needs 3 swapchain images](xr-direct-mode-swapchain-image-count.md) — monado's 2-image direct-mode default halves the present rate on Mesa anv. Read before chasing any "glasses feel sluggish / FPS is low" report.
 - [wayvr capture segfault — `upload_image` memcpy](xr-wayvr-gpu-capture-segfault.md) — root cause located via coredump: `WCommandBuffer::upload_image` `copy_from_slice` from a raw mmap'd slice with no `MAP_FAILED` check. Independent of DMA-BUF vs CPU capture method.
 - [Hyprland CDCLK budget cap on lewis](xr-hyprland-cdclk-cap.md) — wp_drm_lease_v1 + eDP-1@120 + HDMI-A-1@120 + DP-2@60 SBS exceeds Intel display engine budget → safe-mode loop. Cap one refresh rate.
 - [Hyprland lease-hotplug event-loop stall](xr-hyprland-lease-hotplug-stall.md) — second class of safe-mode crash distinct from CDCLK; watchdog SIGABRTs during aquamarine `SDRMConnector::connect` on DP-2 hot-plug while monado is leasing. Check log at crash time, not session start.
@@ -44,6 +48,8 @@
 - [NixOS rebuild flow](nixos-rebuild-flow.md) — `update.sh` quirks (`git add .` before flake), `--impure`, dotfile activation script, fast-iteration without flake bumps
 - [Host context detection protocol](nixos-host-context-protocol.md) — `fastfetch` first (mandatory), then host/user → directory mapping
 - [lewis host profile](lewis-host-profile.md) — Intel Arc, Hyprland primary, battery cap 85%, primary dev box
+- [lewis freezes on uncached local builds](lewis-local-builds-freeze-desktop.md) — fresh nixpkgs → scipy etc. compile locally and lock up Hyprland; dry-run first, then `--max-jobs 1 --cores 4`
+- [Phonetic mic dead / no audio sources](audio-wireplumber-card-off.md) — recurring on lewis: WirePlumber leaves the SOF card on profile `off`, PipeWire shows zero Sources. `wpctl status` to confirm, `systemctl --user restart wireplumber` to fix. Don't re-investigate kernel/UCM.
 - [verse 30s boot stall = Intel VMD + NVMe timeout](verse-nvme-vmd-boot-stall.md) — the Catppuccin screen with a lone `_` is a themed empty VT during initrd, NOT a Hyprland/SDDM hang. Fix is a BIOS setting.
 - [ASUS Zenbook UX3405MA BIOS flash quirks](asus-zenbook-bios-flash-quirks.md) — utility is "ASUS Firmware Update" (NOT EZ Flash), no `Tool` tab on Zenbook, USB-A port for the stick, no Flashback button, don't rename .311→.CAP
 - [verse built-in audio vanishes (WirePlumber profile `off`)](verse-audio-profile-off-recurring.md) — recurring: no speakers/mics, only `Dummy Output` — or only "Pro Audio" sinks. ALSA is fine; fix is `wpctl set-profile` + restart wireplumber. `pactl` is not installed here.

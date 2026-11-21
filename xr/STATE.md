@@ -1,6 +1,166 @@
 # XR system state
 
-Last updated: 2026-05-22 ~01:00 (EC altmode wedge RECOVERED)
+Last updated: 2026-08-16 night (multi-screen management: WlxScreenSetVisible IPC + cockpit show/hide/Arrange + VIRTUAL_SCREENS headless outputs; FPS fixed 55.5→60.7 with 0 missed frames; awaiting Jorge's on-head verdict)
+
+## 2026-08-16 (night) — Multi-screen management
+
+wayvr enumerates outputs ONCE at startup (`create_screens`,
+`manager.rs:92`) — no hotplug. So extra screens = Hyprland headless
+outputs created BEFORE wayvr launches. Pieces:
+
+- `ipc-screen-visibility.patch` (commit e005e5f): WlxScreenSetVisible
+  packet + `wayvrctl screen-show/screen-hide` → OverlayTask::
+  ToggleOverlay(EnsureOn/EnsureOff). Stock wayvr puts each screen in
+  its own set (one visible at a time); EnsureOn on a screen parked in
+  another set falls through to `config.activate()` and brings it into
+  the current set — that's the mechanism that lets several screens
+  show at once. We never call SwitchSet, so the set model stays inert.
+- session script: `VIRTUAL_SCREENS=n` env → `hyprctl output create
+  headless claude-vs$i` before wayvr launch; teardown removes
+  claude-vs1..4 unconditionally (covers aborts). Verified create/remove
+  works on Hyprland 0.55.4.
+- cockpit (commit f6fbc11): per-row eye toggle, Arrange (arc spread of
+  visible screens), Virtual displays 0-3 counter persisted in
+  ~/.config/glasses-control/settings.json, passed at session start.
+
+Untested on-head: show/hide round-trip, arrange, virtual screens with
+real content (new headless output = new empty workspace; Jorge drags
+windows there).
+
+## 2026-08-16 (evening) — Black panel + wayvr capture SEGV both root-caused
+
+**CORRECTION to the section below:** the "5 minutes stable" run had a
+silently BLACK glasses panel and a parked wayvr. Two independent bugs:
+
+1. **Black panel (Mesa wsi_display first-present EBUSY wedge).**
+   Monado's first present races Hyprland's page-flips; i915 returns
+   transient EBUSY on the NONBLOCK|ALLOW_MODESET atomic commit; Mesa
+   flattens it to SURFACE_LOST; our monado retry patch "recovers" but
+   Mesa's flip queue is permanently wedged — later presents return
+   VK_SUCCESS with ZERO further atomic ioctls (strace: 5 commits in
+   45 s). Kernel: connector 530 crtc=(null), enabled=disabled.
+   **Workaround (proven):** dpms-off eDP-1 + HDMI-A-1 before monado
+   start (no pending flips → modeset lands), poll
+   `/sys/class/drm/card1-DP-2/enabled` == "enabled" (panel-lit check,
+   user-readable), dpms back on. Not 100% per attempt — the test
+   script retries up to 5× (lit on attempt 1 and 3 in practice).
+   Monado presents on its own pre-client, so light the panel FIRST,
+   then start wayvr. Proper fix (deferred): Mesa wsi_common_display.c
+   EBUSY→retry/VK_NOT_READY patch.
+   Consequence: wayvr's earlier "5-min stable" was an illusion — with
+   no vblanks it parked in xrWaitFrame and never exercised capture.
+
+2. **wayvr capture SEGV (both "CPU" and "GPU" configs, deterministic).**
+   3 identical coredumps: wlr_screencopy SHM path → upload_image →
+   memcpy. Root cause: on single-queue GPUs (Mesa anv iGPU) wayvr uses
+   MainThreadWlxCapture; the capture thread forwards the raw MemFd
+   frame and immediately closes the SHM fd (BufData::drop); the main
+   thread mmaps the dead fd, MAP_FAILED goes unchecked → memcpy from
+   -1. This is the May "GPU capture segfault" too — same wrapper.
+   **Fixed** in `wayvr-anv/patches/screencopy-mainthread-fd-use-after-close.patch`:
+   mmap on the capture thread while the fd is open, forward as MemPtr,
+   munmap after upload. `~/.config/wayvr/config.yaml` left at default
+   (auto); both methods traverse the fixed path.
+
+Scripts: `.scratch/xr-reboot/monado-lease-test.sh` (v4, lease-only),
+`.scratch/xr-reboot/wayvr-visual-test.sh` (full stack: v4 sequence +
+DPMS-quiesce panel-lit retry loop + wayvr, LIFETIME env).
+Process gotchas: idle monado ignores INT+TERM (KILL after exit-cycle
+is safe); wayvr ignores TERM too — needs a graceful-stop story
+(wayvrctl?) before this graduates into breezy-hyprland.
+
+Remaining: run the full stack on the patched wayvr build, Jorge's
+visual verdict on world-locking, per-workspace headless outputs /
+curved arc, graduate the v4+quiesce sequence into the breezy-hyprland
+launcher, resolve staged flake.lock Aug bump, upstream reports
+(Hyprland mirror-cycle SEGV, wayvr fd use-after-close, Mesa EBUSY).
+
+## 2026-08-16 (later) — Full stack end-to-end (superseded — see above)
+
+After two Hyprland SEGVs traced to the glasses-mirror-watcher race
+(see LEARNINGS "never connect-cycle a MIRRORING output" + v3/v4
+follow-up), the v4 sequence ran crash-free:
+watcher suspend → DP-2 disable + 4s race gate → override + off →
+wait absent → rule to neutral → detect → non-desktop=1 → lease →
+monado (RayNeo head tracker found, view count 2, SBS 3840x1080) →
+wayvr 26.7.1 `--openxr --show` → 5 minutes without crashing — but the
+panel was black and capture never ran (see CORRECTION above).
+Teardown restores the three-way mirror + watcher automatically; the
+same Hyprland PID survived both tests.
+
+## 2026-08-16 — Phase A resolved: EC-safe runtime VR-mode toggle works
+
+The roadmap-deciding experiment from the reboot brief is done. The
+boot-param EDID override (suspected EC-wedge trigger) is NOT needed:
+a runtime sysfs override + kernel connect-cycle flips DP-2 between
+desktop-mirror mode and wp-drm-lease-v1 lease-offered mode in seconds,
+without touching the EC/altmode path. Full recipe + measurement
+gotchas in LEARNINGS.md ("Runtime EDID override"). Verified round-trip
+on the live system (kernel 7.1.2, Hyprland 0.55.4, gen 71).
+
+Consequence: basic-display and VR-lease modes are no longer mutually
+exclusive; no `nixos-rebuild` needed to enter VR mode. Next: monado
+direct-mode session against the offered lease (new store builds:
+monado w/ EBUSY-retry patch, wayvr 26.7.1 w/ arc patch), then wayvr,
+then visual verification. Privileged steps run via a session-scoped
+root runner Jorge starts manually (`.scratch/xr-reboot/root-runner.sh`).
+
+Smoke test 2026-08-16: glasses enumerate, altmode enters cleanly,
+mirror watcher works (DP-2 + eDP-1 mirror the VG258). EC wedge remains
+absent. Also: laptop froze twice mid-heavy-nix-build (scipy) on
+2026-07-30 — capped builds (`--max-jobs 2 --cores 8`) completed fine;
+watch for recurrence.
+
+## 2026-07-30 — Project reboot: re-baseline after 2-month pause
+
+Effort restarted with a fresh lead-engineer session (brief at
+`.scratch/xr-reboot/BRIEF.md`). June–July the glasses were used only in
+basic-display mode (mirror/extend, hotplug watcher `531cf96`/`8efe6df`).
+Live state verified today: glasses unplugged, both DP connectors
+`disconnected`, eDP-1 only, kernel cmdline clean of BOTH
+`acpi.ec_no_wakeup` and `drm.edid_firmware` (post-recovery config).
+
+**Pinned stack after staged flake.lock bump** (running system is older —
+next rebuild is a stack-wide jump): mesa 26.1.5, hyprland 0.56.0
+(running: 0.55.4), wayvr 26.7.1 (was 26.2.1), monado 25.1.0 nixpkgs
+base + our MR-head src override.
+
+**Upstream re-baseline findings (researched 2026-07-30):**
+
+- **Monado MR !2737 (rayneo driver) was CLOSED unmerged 2026-07-15** —
+  author self-closed ALL his open MRs within 3 min (walked away from
+  upstreaming, not a targeted rejection). No rayneo driver in monado
+  main. The author's fork `lightofmysoul/monado` is ACTIVE (last push
+  2026-07-30, branches: `rayneo_drv` head `07fc6a65` = final MR head
+  2026-06-17, `galaxyxr`, `gfx_foveation`, `get_display_first` for
+  DRM-lease GPU selection). **That fork is now the effective upstream.**
+  Our pin `4b8d4a81` (2026-05-05) is one rebase behind `07fc6a65`;
+  both still fetchable.
+- **No upstream EBUSY/SURFACE_LOST retry landed in monado** — our
+  unbuilt retry patch remains necessary. Relevant main commits since
+  May: `983a8a51` (don't crash on zero Vulkan display modes),
+  `63a4a3ba` (release leased Vulkan display on teardown), `cfd56b67`
+  (avoid waiting on errored present) — only inherited if we ever bump
+  base.
+- **wayvr 26.2.1→26.7.1** (333 commits): screencopy capture busy-loop
+  → blocking wait fix (`3789662`, #537) sits EXACTLY on our May
+  capture-init segfault path; wgui atlas-grow glyph-relocation bug
+  genuinely FIXED upstream (`4b78e39`, text_renderer.rs rewritten) —
+  our May atlas misattribution partially rehabilitated, and our
+  `text-atlas-larger-initial-size.patch` may now be obsolete.
+  `wlr_dmabuf.rs` unchanged. PipeWire path rewritten.
+- **Mesa 25.1→26.1.5**: anv DMA-BUF import NULL-deref fixed in 26.1.3
+  (Xe2-specific; MTL iGPU is Xe-LPG — applicability unclear); active
+  churn in `wsi_common_display` 26.1.2–26.1.5; no EBUSY-specific fix.
+- **Hyprland 0.55**: several screencopy crash fixes; "set format back
+  after failing DS activation" + centralized scanout eligibility;
+  drm-lease and headless-output semantics unchanged.
+
+**Implication:** all three May blockers must be re-measured, not
+assumed: the capture segfault may be gone (two independent fixes on
+its path), EBUSY behavior may have shifted (Hyprland DS + Mesa wsi
+churn), and the EDID-override/EC-wedge isolation test is still the
+roadmap-deciding experiment (never done).
 
 ## 2026-05-22 ~00:55 — EC altmode wedge RECOVERED
 

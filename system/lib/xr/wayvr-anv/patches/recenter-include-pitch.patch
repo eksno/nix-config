@@ -1,0 +1,46 @@
+--- a/wayvr/src/backend/openxr/playspace.rs
++++ b/wayvr/src/backend/openxr/playspace.rs
+@@ -1,4 +1,4 @@
+-use glam::{Affine3A, Quat, Vec3, Vec3A, vec3a};
++use glam::{Affine3A, EulerRot, Quat, Vec3, Vec3A, vec3a};
+ use libmonado::{Monado, Pose, ReferenceSpaceType};
+ use wgui::log::LogErr;
+ 
+@@ -243,6 +243,7 @@
+         app: &mut AppState,
+         overlays: &mut OverlayWindowManager<OpenXrOverlayData>,
+     ) {
++        let include_pitch = app.session.config.recenter_includes_pitch;
+         let Some(monado) = &mut app.monado_state else {
+             return;
+         };
+@@ -282,7 +283,14 @@
+ 
+         let hmd_yaw = if horiz_len_sq > f32::EPSILON {
+             let yaw = (-fwd.x).atan2(-fwd.z);
+-            Quat::from_rotation_y(yaw)
++            if include_pitch {
++                // fwd = R * -Z, so fwd.y = sin(pitch); YXZ keeps roll
++                // out so the horizon only tilts, never banks.
++                let pitch = fwd.y.clamp(-1.0, 1.0).asin();
++                Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0)
++            } else {
++                Quat::from_rotation_y(yaw)
++            }
+         } else {
+             Quat::IDENTITY
+         };
+--- a/wlx-common/src/config.rs
++++ b/wlx-common/src/config.rs
+@@ -379,6 +379,11 @@
+ 	#[serde(default = "def_true")]
+ 	pub keyboard_on_spawn: bool,
+ 
++	/// Recenter matches your gaze pitch as well as yaw, so screens land
++	/// centred where you are looking instead of only rotating around you.
++	#[serde(default)]
++	pub recenter_includes_pitch: bool,
++
+ 	#[serde(default = "def_one")]
+ 	pub default_overlay_scale: f32,
+ 

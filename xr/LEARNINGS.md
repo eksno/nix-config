@@ -6,6 +6,159 @@ this before debugging a similar issue.
 
 ---
 
+## Runtime EDID override — EC-safe VR-mode toggle (PROVEN 2026-08-16)
+
+The boot-param EDID override (suspected EC-wedge trigger) is unnecessary.
+`/sys/module/drm/parameters/edid_firmware` is writable at runtime, and a
+kernel-side connect-cycle makes Hyprland re-classify the connector:
+
+- **Enter VR mode** (as root, glasses connected, altmode already up):
+  1. `printf 'DP-2:edid/rayneo-air4pro-glasses.bin\n' > /sys/module/drm/parameters/edid_firmware`
+  2. `echo off > /sys/class/drm/card1-DP-2/status` (forced disconnect —
+     Hyprland sees the connector vanish; pure DP-level, EC/altmode mux
+     untouched)
+  3. `echo detect > /sys/class/drm/card1-DP-2/status` (fresh probe loads
+     the patched EDID; kernel sets non-desktop=1; Hyprland sees a NEW
+     connect, skips desktop adoption, offers the connector via
+     wp-drm-lease-v1)
+- **Exit VR mode:** clear the param (`printf '\n' > …`), then the SAME
+  off/detect cycle. Without the cycle the property reverts but Hyprland
+  keeps the connector lease-only — wlroots evaluates non-desktop ONLY at
+  connect time, never on property change of a live connector (proven:
+  120s hold with non-desktop=1 on a connected output → zero lease
+  connectors offered; same with the revert direction).
+- Verified full round-trip on kernel 7.1.2 / Hyprland 0.55.4: mirror →
+  lease-offered → mirror, glasses displaying desktop again after.
+  Scripts: `.scratch/xr-reboot/phase-a4-connect-cycle.sh`, `poll-state.sh`.
+
+Measurement gotchas that burned three runs before the proof:
+- Kernel 7.1.2 has NO `/sys/class/drm/*/non_desktop` attribute and the
+  sysfs `edid` file reads 0 bytes even when connected. Read the DRM
+  connector property instead — it is named `non-desktop` (HYPHEN, not
+  underscore) — via GETCONNECTOR/GETPROPERTY ioctls
+  (`.scratch/xr-reboot/check-nondesktop.py`), and fetch the EDID blob
+  via GETPROPBLOB to check for the Microsoft HMD VSDB (bytes 5c 12 ca).
+- Plain `hyprctl monitors` HIDES mirrored outputs. The glasses mirror
+  the VG258 when both are present, so "not in the list" means nothing.
+  Use `hyprctl monitors all -j` and read `disabled` + `mirrorOf`.
+- Lease ground truth: `wayland-info -i wp_drm_lease_device_v1` — the
+  device global always exists; success = a connector entry appears.
+- `printf '\n' > edid_firmware` makes the next probe log a scary but
+  harmless `Requesting EDID firmware "" failed (err=-22)` — the kernel
+  then falls back to the real DDC EDID.
+
+## Hyprland 0.55.4 SEGV: never connect-cycle a MIRRORING output (2026-08-16)
+
+First monado lease test crashed Hyprland (SEGV, crash report 2129,
+`IHyprRenderer::damageMirrorsWith` ← `renderMonitor` ← frame event):
+the VR-enter connect-cycle forced DP-2 off while it was a *mirror* of
+HDMI-A-1, leaving a dangling monitor ref in the mirror damage path.
+Cost Jorge a session restart ("safe mode" + reboot).
+
+**UPDATE (same day, crash 2134): disable-first alone is NOT enough.**
+The v2 test disabled DP-2 first and Hyprland still SEGV'd at the exact
+same site 13s in (15:01:44, precisely when monado requested the lease).
+Root cause: `glasses-mirror-watcher.sh` (exec-once from breezy.conf)
+listens on socket2 for monitoradded/monitorremoved. The transient
+disable itself fires `monitorremoved`; the watcher wakes 1s later, sees
+the glasses still listed in `monitors all` (disabled outputs stay
+listed, with their EDID description), and RE-APPLIES the three-way
+mirror layout — re-enabling DP-2 as a live mirror right before the
+kernel cycle yanks the connector. The stale mirror ref then sits
+harmless until the next rendered frame (idle desktop = no frames);
+monado's lease request triggered activity → first render → SEGV.
+
+Rule: **suspend the watcher (`pkill -f glasses-mirror-watcher` — this
+also matches the while-loop subshell, and socat exits on EPIPE), THEN
+`hyprctl keyword monitor "DP-2,disable"`, then VERIFY DP-2 stays
+disabled/absent for several consecutive seconds before the kernel-side
+off/detect cycle.** On teardown (after exit-cycle): `hyprctl reload`,
+then `hyprctl dispatch exec` the watcher again (exec-once does not
+re-run on reload) — its startup apply_topology restores the mirrors.
+Safe-mode note: after a crash the watchdog relaunches Hyprland with
+`--safe-mode`, which pins the built-in default config; `hyprctl reload`
+cannot leave it — only a clean session exit + fresh login can.
+
+**v3/v4 follow-up (same day): the disable rule ALSO suppresses the
+lease offer.** v3 (watcher suspended + disable held through the cycle)
+did not crash but Hyprland kept a disabled monitor entry for DP-2 after
+the non-desktop reconnect and offered 0 lease connectors — even with
+kernel non-desktop=1. v4 fixed it and PASSED end-to-end (15:13-15:15,
+Hyprland survived, full desktop restore):
+  1. suspend watcher; `keyword monitor "DP-2,disable"`; verify it holds
+     4 consecutive seconds (watcher-race gate)
+  2. arm EDID override + kernel `off`; wait until DP-2 is ABSENT from
+     `monitors all` (~2s)
+  3. swap rule to neutral `keyword monitor "DP-2,preferred,auto,1"`
+     while disconnected (nothing to dangle), then kernel `detect`
+  4. non-desktop=1 → lease offered → monado leases, SBS swapchain,
+     SURFACE_LOST retry recovers, 60s stable
+  5. teardown: INT→TERM monado (idle monado ignores BOTH — after the
+     exit-cycle kills the lease, KILL is safe and needed), exit-cycle,
+     `hyprctl reload`, `dispatch exec` the watcher → mirrors restored.
+The working test script: `.scratch/xr-reboot/monado-lease-test.sh` (v4).
+Also run risky tests under `systemd-run --user` (survives compositor
+death — the terminal running Claude dies with Hyprland, which killed
+the session mid-test three times today; a detached unit keeps the
+teardown trap alive).
+
+Same test proved (monado-test.log): DRM lease acquisition works on the
+current stack (lease device card1, connector DP-2 id 530), direct-mode
+swapchain is 3840x1080 A2B10G10R10 (glasses' SBS mode) with
+STORAGE|COLOR_ATTACHMENT (tiling patch active), and the
+surface-lost-retry patch FIRED AND RECOVERED on first present
+("SURFACE_LOST retry 1/3", no retry 2, monado ran its full lifetime).
+Separate: monado-service ignored SIGINT for >10s in this headless-idle
+state (no client connected) — teardown needs a SIGTERM follow-up after
+a grace window (still never SIGKILL while a lease is held).
+
+## Mesa wsi_display first-present EBUSY wedge → silent black panel (2026-08-16)
+
+"SURFACE_LOST retry recovered" does NOT mean the panel is lit. When
+monado's FIRST present (NONBLOCK|ALLOW_MODESET atomic commit) races
+Hyprland's continuous page-flips, i915 returns transient EBUSY, Mesa
+flattens it to VK_ERROR_SURFACE_LOST_KHR, our retry patch "succeeds" —
+but Mesa's wsi_display flip queue is permanently wedged: every later
+vkQueuePresentKHR returns VK_SUCCESS while issuing ZERO atomic ioctls
+(strace-proven: 5 commits total in a 45 s run). Kernel truth:
+connector `crtc=(null)`, `/sys/class/drm/card1-DP-2/enabled` stays
+"disabled". Every pre-16:00 "stable" run on 2026-08-16 was black.
+
+- **Panel-lit check (user-readable, poll it after starting monado):**
+  `cat /sys/class/drm/card1-DP-2/enabled` == "enabled".
+- **Workaround that lands the modeset:** `hyprctl dispatch dpms off`
+  eDP-1 + HDMI-A-1 → start monado → wait lit (≤20 s) → dpms on. Not
+  100%/attempt; retry loop (KILL monado, restart — lease re-offers on
+  process death, no kernel cycle needed) lit within ≤3 attempts.
+- Monado presents on its own before any OpenXR client connects, so
+  light the panel with monado ALONE, then start wayvr. (Launching
+  wayvr while screens are dpms-off also breaks its screencopy init.)
+- The race is timing-sensitive: `drm.debug=0x14` printk overhead alone
+  made first-present succeed. Plain restarts without quiesce: 0/5.
+- Proper fix (deferred): patch Mesa `wsi_common_display.c` to retry
+  EBUSY as a blocking commit instead of flattening to SURFACE_LOST.
+  See memory/xr-mesa-anv-ebusy-on-first-present.md (May 2026 found the
+  same thing; this session proved the wedge mechanism).
+
+## wayvr SHM-capture SEGV = fd use-after-close in MainThreadWlxCapture (2026-08-16)
+
+wayvr 26.7.1 crashed deterministically at capture start on this iGPU —
+under BOTH `capture_method: screencopy` (CPU) and default auto/"GPU"
+config. Three identical coredumps: wlr_screencopy + DummyDrmExporter →
+capture::upload_image → memcpy SIGSEGV. Mechanism: Mesa anv on the
+Meteor Lake iGPU exposes no spare transfer queue → wayvr wraps capture
+in MainThreadWlxCapture → the capture thread forwards the raw MemFd
+frame through a channel and immediately closes the SHM fd
+(BufData::drop in wlx-capture wlr_screencopy.rs); the main thread later
+mmaps the dead fd; MAP_FAILED (-1) is never checked; memcpy from -1.
+This is also the May 2026 "GPU capture segfault at backend.rs" — same
+wrapper, so switching capture methods never helped.
+
+Fixed locally: `system/lib/xr/wayvr-anv/patches/screencopy-mainthread-fd-use-after-close.patch`
+— mmap on the capture thread (mapping survives close(fd)), forward as
+MemPtr, munmap in receive() after upload; plus MAP_FAILED guard in the
+original MemFd path. Upstream-worthy (olekolek1000/wayvr).
+
 ## Architecture — GNOME-on-Wayland as a parallel SDDM-selectable session
 
 After the nested-shell wall (next section), the working approach is:

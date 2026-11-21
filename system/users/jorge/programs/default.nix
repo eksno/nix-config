@@ -7,6 +7,8 @@
 {
   imports = [
     ./obs.nix
+    ./adspower.nix
+    ../../../lib/phonetic-rescue
   ];
 
   nixpkgs.overlays = [ inputs.phonetic.overlays.default ];

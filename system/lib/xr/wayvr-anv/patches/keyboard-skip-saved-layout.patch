@@ -1,0 +1,17 @@
+--- a/wayvr/src/windowing/manager.rs
++++ b/wayvr/src/windowing/manager.rs
+@@ -630,6 +630,14 @@
+             let mut inactive_overlays = AStrMap::new();
+ 
+             for (name, o) in &s.overlays {
++                // A layout saved while the keyboard was up would resurrect
++                // it on every start, overriding keyboard_on_spawn.
++                if name.as_ref() == crate::overlays::keyboard::KEYBOARD_NAME
++                    && !app.session.config.keyboard_on_spawn
++                {
++                    log::debug!("set {i}: skipping saved keyboard state (keyboard_on_spawn=false)");
++                    continue;
++                }
+                 if let Some(id) = self.lookup(name) {
+                     log::debug!("set {i}: loaded state for {name}");
+                     overlays.insert(id, o.clone());

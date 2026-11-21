@@ -1,0 +1,51 @@
+--- a/wayvr/src/windowing/manager.rs
++++ b/wayvr/src/windowing/manager.rs
+@@ -109,23 +109,27 @@
+         }
+ 
+         let mut keyboard = OverlayWindowData::from_config(create_keyboard(app)?);
+-        keyboard.config.show_on_spawn = true;
++        keyboard.config.show_on_spawn = app.session.config.keyboard_on_spawn;
+         me.keyboard_id = me.add(keyboard, app);
+ 
+         // is this needed?
+         me.switch_to_set(app, None, false);
+ 
+-        // copy keyboard to all sets
+-        let kbd_state = me
++        // Copy the keyboard to all sets. When keyboard_on_spawn is off it
++        // has no visible state to copy; toggling it on later falls back to
++        // OverlayWindowConfig::activate, so every set can still show it.
++        if let Some(kbd_state) = me
+             .sets
+             .last()
+             .and_then(|s| s.overlays.get(me.keyboard_id))
+-            .unwrap()
+-            .clone();
+-        for set in &mut me.sets {
+-            set.overlays.insert(me.keyboard_id, kbd_state.clone());
++            .cloned()
++        {
++            for set in &mut me.sets {
++                set.overlays.insert(me.keyboard_id, kbd_state.clone());
++            }
+         }
+ 
++
+         let anchor = OverlayWindowData::from_config(create_anchor(app)?);
+         me.add(anchor, app);
+ 
+--- a/wlx-common/src/config.rs
++++ b/wlx-common/src/config.rs
+@@ -374,6 +374,11 @@
+ 	#[serde(default = "def_one")]
+ 	pub keyboard_scale: f32,
+ 
++	/// Show the virtual keyboard when the session starts. Off is useful
++	/// on desktop-tethered headsets where a real keyboard is in reach.
++	#[serde(default = "def_true")]
++	pub keyboard_on_spawn: bool,
++
+ 	#[serde(default = "def_one")]
+ 	pub default_overlay_scale: f32,
+ 
