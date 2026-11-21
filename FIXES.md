@@ -15,7 +15,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 5. `extraPackages` gtk4/gtk4-layer-shell now come from `inputs.ags.inputs.nixpkgs`, so the GI typelibs match the gtk4 astal4 was built against.
 6. Other hosts: verse evaluates. chuu/lappy/chrono (`option catppuccin does not exist`) and ace (duplicate `boot.initrd.kernelModules` in `system/users/biwas/default.nix:45/51`) fail in files this fix doesn't touch, so those failures were already there.
 **Fix:** `withUWSM = true` and removed the Hyprland wrapper override in `system/lib/desktop/wayland/hyprland/default.nix`; added `ags` (v2.3.0) + `ags-nixpkgs` inputs to `flake.nix`; `system/users/jorge/programs/default.nix` and `system/lib/dotfiles.nix` (now takes `inputs`) use `inputs.ags.packages.${system}.{ags,gjs}`.
-**Commit:** `<pending>`
+**Commit:** `f4a965c`
 
 ## 2026-11-17 — super-run-menu-slow-open-pkill
 
