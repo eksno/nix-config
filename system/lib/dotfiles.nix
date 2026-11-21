@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 
 let
   cfg = config.dotfiles;
@@ -123,7 +123,7 @@ in
           "name": "kbd-cheatsheet",
           "private": true,
           "dependencies": {
-            "astal": "${pkgs.astal.gjs}/share/astal/gjs"
+            "astal": "${inputs.ags.packages.${pkgs.stdenv.hostPlatform.system}.gjs}/share/astal/gjs"
           }
         }
         JSON

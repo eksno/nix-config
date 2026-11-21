@@ -5,6 +5,18 @@
     zen-browser.url = "github:0xc000022070/zen-browser-flake";
     phonetic.url = "github:startino/phonetic";
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    # nixpkgs dropped the ags/astal ecosystem (2026-11). Pinned to v2.3.0
+    # because the toucan cheatsheet (dotfiles/default/ags) uses the v2
+    # `astal/gtk4` import API; v3 moved to gnim. Deliberately NOT following
+    # our nixpkgs: v2.3.0's nix code uses `wrapGAppsHook`, which current
+    # nixpkgs turned into a throw. ags-nixpkgs is pinned by rev to the one in
+    # ags v2.3.0's own flake.lock — a bare url would be re-resolved to today's
+    # unstable on every `nix flake update`.
+    ags-nixpkgs.url = "github:nixos/nixpkgs/9e4d5190a9482a1fb9d18adf0bdb83c6e506eaab";
+    ags = {
+      url = "github:aylur/ags/v2.3.0";
+      inputs.nixpkgs.follows = "ags-nixpkgs";
+    };
   };
 
   outputs =

@@ -2,6 +2,21 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-11-21 — nixpkgs-2026-11-bump-breaks-lewis-eval
+
+**Symptom:** `./update.sh` bumped nixpkgs 55bfb4d (2026-10-14) → 2786a2a (2026-11-21), and the lewis build failed: `Default graphical session, "hyprland-uwsm", not found. Valid names ... are: "hyprland"`.
+**Affected:** all Hyprland hosts via `system/lib/desktop/wayland/hyprland/default.nix:8`; lewis/jorge `system/users/jorge/programs/default.nix:130`, `system/lib/dotfiles.nix:126`, `flake.nix` inputs
+**Root cause:** Three nixpkgs changes, already recorded on the 2026-11-15 attempt (`memory/nixpkgs-2026-11-bump-breakages.md`): (1) the hyprland module only ships `hyprland-uwsm.desktop` when `programs.hyprland.withUWSM = true`, and `programs.uwsm.enable` alone no longer does; (2) the `security.wrappers.Hyprland` cap_sys_nice wrapper was removed, so our `capabilities = mkForce ""` override has nothing to override; (3) `ags`/`astal` were removed from nixpkgs ("use upstream flake instead").
+**Investigation:**
+1. Applied (1) and (2), then `nix eval ...toplevel.drvPath` (much faster than a build for finding eval errors). Next error was (3), as the memory predicted.
+2. The cheatsheet uses the ags v2 API (`astal/gtk4` imports, `jsxImportSource: astal/gtk4`; the running ags was 2.3.0). ags v3 moved to gnim, so the input is pinned to `github:aylur/ags/v2.3.0`. Its flake re-exports astal's packages, so `.gjs` replaces `pkgs.astal.gjs`.
+3. Dead end: `inputs.nixpkgs.follows = "nixpkgs"` fails. astal's `nix/mkAstalPkg.nix:88` uses `wrapGAppsHook`, which current nixpkgs aliases to a throw ("renamed to wrapGAppsHook3").
+4. Dead end: dropping `follows` did not help either. Adding the input re-resolved ags' `nixpkgs.url = nixos-unstable` to *today's* rev (the lock had ags→nixpkgs at 2786a2a, same as root) instead of honoring ags' own lock. Fixed by a separate `ags-nixpkgs` input pinned by rev to `9e4d5190` (the rev in ags v2.3.0's own flake.lock), with `ags.inputs.nixpkgs.follows = "ags-nixpkgs"`. A rev-pinned url is not moved by `nix flake update`.
+5. `extraPackages` gtk4/gtk4-layer-shell now come from `inputs.ags.inputs.nixpkgs`, so the GI typelibs match the gtk4 astal4 was built against.
+6. Other hosts: verse evaluates. chuu/lappy/chrono (`option catppuccin does not exist`) and ace (duplicate `boot.initrd.kernelModules` in `system/users/biwas/default.nix:45/51`) fail in files this fix doesn't touch, so those failures were already there.
+**Fix:** `withUWSM = true` and removed the Hyprland wrapper override in `system/lib/desktop/wayland/hyprland/default.nix`; added `ags` (v2.3.0) + `ags-nixpkgs` inputs to `flake.nix`; `system/users/jorge/programs/default.nix` and `system/lib/dotfiles.nix` (now takes `inputs`) use `inputs.ags.packages.${system}.{ags,gjs}`.
+**Commit:** `<pending>`
+
 ## 2026-11-17 — super-run-menu-slow-open-pkill
 
 **Symptom:** After switching the Super run menu from tofi to rofi (live calculator), it opened with a noticeable delay.
