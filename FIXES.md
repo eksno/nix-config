@@ -2,6 +2,20 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-11-21 — mirror-lost-after-config-reload
+
+**Symptom:** on lewis with the VG258 plugged in, workspaces were split across two screens ("some workspaces on one and others on the other") when they should have been mirrored.
+**Affected:** lewis/jorge, `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh` (socket2 event loop), static rules in `dotfiles/default/hypr/users/jorge/default/monitor.lua`
+**Root cause:** the watcher pushes the mirror layout at runtime with `hyprctl eval "hl.monitor(...)"`. A config reload throws those rules away and re-applies only the static ones: eDP-1 standalone at 0x0, and the VG258 on the `preferred/auto` fallback (60 Hz, placed to the right; log says `No rule found for HDMI-A-1, trying to use the first`). That is extended mode. The watcher re-applied only on `monitoradded`/`monitorremoved`, so nothing restored the mirror. Trigger today was the nixpkgs-migration rebuild at 13:47: the dotfiles activation rewrote `~/.config/hypr/hyprland.lua` and Hyprland auto-reloaded it (`[lua] file ... hyprland.lua modified, reloading` in `hyprland.log`). A manual `hyprctl reload` does the same.
+**Investigation:**
+1. `hyprctl monitors all`: both outputs `mirrorOf: none`, eDP-1 at 0x0, HDMI-A-1 at 2304x0 @60. The watcher process was alive, so this was not a crash or a missed startup apply (unlike 2026-10-06).
+2. Running the watcher's exact `hyprctl eval` by hand restored the mirror at once, so the Lua and the descriptors are still correct on 0.56.2.
+3. `hyprland.log`: one `Applying monitor rule for HDMI-A-1` near the reload, plus the `modified, reloading` line, which matches the rebuild timestamp.
+4. Reproduced: socat on socket2 during `hyprctl reload` → `configreloaded>>` emitted, topology back to extended, new empty workspace 1 on eDP-1.
+5. Loop check: socat during the watcher's `hyprctl eval` shows workspace and layer events but NO `configreloaded`, so re-applying on that event cannot feed itself.
+**Fix:** the watcher's event loop also runs `apply_topology` on `configreloaded*` (this also rescues the stray workspace 1 and refocuses). Restarted the running watcher (bash had already parsed the old loop). Verified with `hyprctl reload`: eDP-1 `mirrorOf=1`, VG258 @119.98, all workspaces on HDMI-A-1, HDMI-A-1 focused.
+**Commit:** (pending)
+
 ## 2026-11-21 — nixpkgs-2026-11-bump-breaks-lewis-eval
 
 **Symptom:** `./update.sh` bumped nixpkgs 55bfb4d (2026-10-14) → 2786a2a (2026-11-21), and the lewis build failed: `Default graphical session, "hyprland-uwsm", not found. Valid names ... are: "hyprland"`.

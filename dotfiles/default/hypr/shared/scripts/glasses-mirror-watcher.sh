@@ -192,5 +192,13 @@ socat -U - "UNIX-CONNECT:$socket" | while IFS= read -r line; do
             sleep 1
             apply_topology
             ;;
+        # A config reload (hyprctl reload, or Hyprland's auto-reload when a
+        # rebuild rewrites hyprland.lua) drops the eval'd mirror rules and
+        # falls back to the static ones: eDP-1 standalone, VG258 @60 extended
+        # (FIXES.md 2026-11-21). Re-apply. `hyprctl eval` itself does not emit
+        # configreloaded, so this cannot loop.
+        configreloaded*)
+            apply_topology
+            ;;
     esac
 done
