@@ -14,7 +14,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 4. Reproduced: socat on socket2 during `hyprctl reload` → `configreloaded>>` emitted, topology back to extended, new empty workspace 1 on eDP-1.
 5. Loop check: socat during the watcher's `hyprctl eval` shows workspace and layer events but NO `configreloaded`, so re-applying on that event cannot feed itself.
 **Fix:** the watcher's event loop also runs `apply_topology` on `configreloaded*` (this also rescues the stray workspace 1 and refocuses). Restarted the running watcher (bash had already parsed the old loop). Verified with `hyprctl reload`: eDP-1 `mirrorOf=1`, VG258 @119.98, all workspaces on HDMI-A-1, HDMI-A-1 focused.
-**Commit:** (pending)
+**Commit:** `7861302`
 
 ## 2026-11-21 — nixpkgs-2026-11-bump-breaks-lewis-eval
 
