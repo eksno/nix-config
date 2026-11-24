@@ -14,6 +14,6 @@ Last known-good nixpkgs for verse: `6774f7bc253789b113a4f39285dc0fa100abeacc`
 revision from a lock that was never committed, while alpha was still on 2c423e0
 (2026-08-22).
 
-Until ags moves to the upstream flake (or is dropped), rebuild with
-`sudo nixos-rebuild switch --flake .#verse --impure` and not `update.sh`.
-If you use update.sh, the lock bump breaks the evaluation.
+Resolved on 2026-11-24: the keyboard overlay uses Eww. The unused AGS package
+and Astal dotfile activation were removed. They no longer block newer nixpkgs.
+Use `./apply.sh` to apply the current lockfile, or `./update.sh` to update dependencies first.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -e
 
 # Apply local configuration changes with the existing flake.lock.
 # Run ./update.sh to update dependencies and apply the configuration.
