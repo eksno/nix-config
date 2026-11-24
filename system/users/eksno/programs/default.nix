@@ -32,21 +32,6 @@
       };
     })
 
-    # discord_desktop_core asks for OpenH264 2.5.1, but the web client only keeps
-    # 2.7.0 and deletes everything else, so H.264 video never decodes (error 2012).
-    # Backport of nixpkgs#581099. The grep fails the build if the name changes.
-    # Drop once the nixpkgs pin includes that PR. See FIXES.md.
-    (final: prev: {
-      discord = prev.discord.override {
-        unwrappedDiscord = prev.discord.unwrappedDiscord.overrideAttrs (old: {
-          postInstall = (old.postInstall or "") + ''
-            core=$out/opt/Discord/modules/discord_desktop_core/core.asar
-            grep -qF libopenh264-2.5.1-linux64.7.so "$core"
-            sed -i 's/libopenh264-2\.5\.1-linux64\.7\.so/libopenh264-2.7.0-linux64.8.so/g' "$core"
-          '';
-        });
-      };
-    })
   ];
 
   services.phonetic = {
