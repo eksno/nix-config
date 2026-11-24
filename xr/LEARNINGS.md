@@ -507,7 +507,7 @@ source-hash mismatch) is a one-shot — the next `update.sh` run executes
   package — see `wifite2` removal in
   `system/users/{jorge,eksno}/programs/default.nix` and
   `FIXES.md` 2026-05-05 entries), or
-- Use `update-without-update.sh` for fast local iteration (no flake
+- Use `apply.sh` for fast local iteration (no flake
   bump), and only run `update.sh` when you actually want upstream
   package updates.
 
@@ -524,7 +524,7 @@ old generation, the switch silently failed. Run `nixos-rebuild switch
 `update.sh` reloads user services on rebuild, including
 `xdg-desktop-portal-*`, `pipewire`, `dbus-broker`. Active Wayland
 sessions don't always recover cleanly — Jorge has had to reboot after
-update.sh runs that touched these services. Use `update-without-update.sh`
+update.sh runs that touched these services. Use `apply.sh`
 for low-churn rebuilds; reboot after big package bumps.
 
 ### `git add .` sweeps in unintended files

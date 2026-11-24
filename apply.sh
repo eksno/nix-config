@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 
-# Same as `update.sh` but skips both `nix flake update` calls. Use this for
-# the common case of "I changed local config, rebuild against the existing
-# flake.lock" — no nixpkgs bump means no closure redownload.
-#
-# Run `./update.sh` when you actually want to pull upstream package updates.
+# Apply local configuration changes with the existing flake.lock.
+# Run ./update.sh to update dependencies and apply the configuration.
 
 # Verify not sudo
 [[ -z $SUDO_USER ]] && echo "Running" || exit

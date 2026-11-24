@@ -280,7 +280,7 @@ captured in `LEARNINGS.md`:
 - `DCONF_PROFILE` as an absolute path triggers a null-objpath assertion;
   must be a profile name resolvable under `/etc/dconf/profile/`.
 - `update.sh` re-bumps `flake.lock` every run — reverting locks is
-  one-shot. Spawned `update-without-update.sh` for fast local iteration.
+  one-shot. Spawned `apply.sh` for fast local iteration.
 - `wifite2 → wireshark-cli` was a recurring closure-build blocker (broken
   upstream source hash); commented out for now.
 - `services.logind.lidSwitchExternalPower` was renamed to
@@ -302,7 +302,7 @@ captured in `LEARNINGS.md`:
   scaffolding and windowrule pattern. Re-targetable.
 - `dotfiles/default/hypr/shared/scripts/breezy-{recenter,monitor-watcher}.sh`
   — flag-file-based recenter and disconnect handler.
-- `update.sh` and `update-without-update.sh` improvements (Hyprland
+- `update.sh` and `apply.sh` improvements (Hyprland
   reload chained, no-flake-update variant for fast iteration).
 - The `nixpkgs-gnome48` flake input (still wired; can be removed if a
   future plan doesn't use a pinned gnome-shell).
