@@ -11,6 +11,7 @@ hl.on("hyprland.start", function()
   -- Programs
   hl.exec_cmd("kitty", { workspace = "9" })
   hl.exec_cmd("discord")
+  hl.exec_cmd("beeper")
   hl.exec_cmd("protonvpn-app", { workspace = "16 silent" })
 end)
 
@@ -18,5 +19,10 @@ end)
 hl.window_rule({
   name  = "discord-to-ws2",
   match = { class = "discord" },
+  workspace = "2 silent",
+})
+hl.window_rule({
+  name  = "beeper-to-ws2",
+  match = { class = "Beeper" },
   workspace = "2 silent",
 })
