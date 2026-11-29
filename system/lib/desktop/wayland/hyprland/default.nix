@@ -5,6 +5,9 @@
   ];
 
   programs.hyprland.enable = true;
+  # nixpkgs (2026-11) only ships hyprland-uwsm.desktop when withUWSM is set;
+  # programs.uwsm.enable alone no longer registers the session.
+  programs.hyprland.withUWSM = true;
   programs.uwsm.enable = true;
 
   services.displayManager.sddm = {

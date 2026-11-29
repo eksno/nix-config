@@ -12,3 +12,6 @@ tmp/
 
 # Chrome PWA icons — auto-generated/removed by Chrome as PWAs are installed/uninstalled
 dotfiles/default/icons/hicolor/*/apps/chrome-*-Profile_*.png
+
+# Steam generates game icons during installation.
+dotfiles/default/icons/hicolor/*/apps/steam_icon_*.png

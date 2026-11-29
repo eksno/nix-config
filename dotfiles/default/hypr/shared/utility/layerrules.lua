@@ -23,3 +23,12 @@ hl.layer_rule({
   match   = { namespace = "^(kbd-cheatsheet)$" },
   no_anim = true,
 })
+
+-- rofi (Super run menu, see shared/scripts/run-menu.sh): same instant-open
+-- treatment as tofi. rofi's layer namespace is "rofi" (rofi
+-- source/wayland/display.c → zwlr_layer_shell_v1_get_layer_surface(..., "rofi")).
+hl.layer_rule({
+  name    = "rofi-no-anim",
+  match   = { namespace = "^(rofi)$" },
+  no_anim = true,
+})

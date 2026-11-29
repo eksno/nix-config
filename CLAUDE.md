@@ -16,6 +16,7 @@ Do **NOT** substitute `echo $HOSTNAME $USER` as a shortcut just because it's fas
 |---------|---------|
 | `./update.sh` | Rebuild system: stages files, updates flake lock, runs `nixos-rebuild switch --flake "./#$HOSTNAME" --impure`. Dotfile symlinks are deployed automatically via `system.activationScripts.dotfiles`. |
 | `./update.sh nix` | Explicit nix rebuild (same as bare `./update.sh`) |
+| `./update.sh nolock` | Rebuild against the current `flake.lock` without bumping nixpkgs (use when a fresh nixpkgs breaks the build) |
 | `./update.sh reconfigure` | Rebuild with manual host selection (use when hostname is "nixos" or changing hosts) |
 | `./gc.sh` | Garbage collect old generations (keeps last 10), then runs update.sh |
 | `./install.sh` | First-time setup: backs up `/etc/nixos`, symlinks repo there |

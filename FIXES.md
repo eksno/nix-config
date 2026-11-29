@@ -2,6 +2,76 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-11-21 — mirror-lost-after-config-reload
+
+**Symptom:** on lewis with the VG258 plugged in, workspaces were split across two screens ("some workspaces on one and others on the other") when they should have been mirrored.
+**Affected:** lewis/jorge, `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh` (socket2 event loop), static rules in `dotfiles/default/hypr/users/jorge/default/monitor.lua`
+**Root cause:** the watcher pushes the mirror layout at runtime with `hyprctl eval "hl.monitor(...)"`. A config reload throws those rules away and re-applies only the static ones: eDP-1 standalone at 0x0, and the VG258 on the `preferred/auto` fallback (60 Hz, placed to the right; log says `No rule found for HDMI-A-1, trying to use the first`). That is extended mode. The watcher re-applied only on `monitoradded`/`monitorremoved`, so nothing restored the mirror. Trigger today was the nixpkgs-migration rebuild at 13:47: the dotfiles activation rewrote `~/.config/hypr/hyprland.lua` and Hyprland auto-reloaded it (`[lua] file ... hyprland.lua modified, reloading` in `hyprland.log`). A manual `hyprctl reload` does the same.
+**Investigation:**
+1. `hyprctl monitors all`: both outputs `mirrorOf: none`, eDP-1 at 0x0, HDMI-A-1 at 2304x0 @60. The watcher process was alive, so this was not a crash or a missed startup apply (unlike 2026-10-06).
+2. Running the watcher's exact `hyprctl eval` by hand restored the mirror at once, so the Lua and the descriptors are still correct on 0.56.2.
+3. `hyprland.log`: one `Applying monitor rule for HDMI-A-1` near the reload, plus the `modified, reloading` line, which matches the rebuild timestamp.
+4. Reproduced: socat on socket2 during `hyprctl reload` → `configreloaded>>` emitted, topology back to extended, new empty workspace 1 on eDP-1.
+5. Loop check: socat during the watcher's `hyprctl eval` shows workspace and layer events but NO `configreloaded`, so re-applying on that event cannot feed itself.
+**Fix:** the watcher's event loop also runs `apply_topology` on `configreloaded*` (this also rescues the stray workspace 1 and refocuses). Restarted the running watcher (bash had already parsed the old loop). Verified with `hyprctl reload`: eDP-1 `mirrorOf=1`, VG258 @119.98, all workspaces on HDMI-A-1, HDMI-A-1 focused.
+**Commit:** `7861302`
+
+## 2026-11-21 — nixpkgs-2026-11-bump-breaks-lewis-eval
+
+**Symptom:** `./update.sh` bumped nixpkgs 55bfb4d (2026-10-14) → 2786a2a (2026-11-21), and the lewis build failed: `Default graphical session, "hyprland-uwsm", not found. Valid names ... are: "hyprland"`.
+**Affected:** all Hyprland hosts via `system/lib/desktop/wayland/hyprland/default.nix:8`; lewis/jorge `system/users/jorge/programs/default.nix:130`, `system/lib/dotfiles.nix:126`, `flake.nix` inputs
+**Root cause:** Three nixpkgs changes, already recorded on the 2026-11-15 attempt (`memory/nixpkgs-2026-11-bump-breakages.md`): (1) the hyprland module only ships `hyprland-uwsm.desktop` when `programs.hyprland.withUWSM = true`, and `programs.uwsm.enable` alone no longer does; (2) the `security.wrappers.Hyprland` cap_sys_nice wrapper was removed, so our `capabilities = mkForce ""` override has nothing to override; (3) `ags`/`astal` were removed from nixpkgs ("use upstream flake instead").
+**Investigation:**
+1. Applied (1) and (2), then `nix eval ...toplevel.drvPath` (much faster than a build for finding eval errors). Next error was (3), as the memory predicted.
+2. The cheatsheet uses the ags v2 API (`astal/gtk4` imports, `jsxImportSource: astal/gtk4`; the running ags was 2.3.0). ags v3 moved to gnim, so the input is pinned to `github:aylur/ags/v2.3.0`. Its flake re-exports astal's packages, so `.gjs` replaces `pkgs.astal.gjs`.
+3. Dead end: `inputs.nixpkgs.follows = "nixpkgs"` fails. astal's `nix/mkAstalPkg.nix:88` uses `wrapGAppsHook`, which current nixpkgs aliases to a throw ("renamed to wrapGAppsHook3").
+4. Dead end: dropping `follows` did not help either. Adding the input re-resolved ags' `nixpkgs.url = nixos-unstable` to *today's* rev (the lock had ags→nixpkgs at 2786a2a, same as root) instead of honoring ags' own lock. Fixed by a separate `ags-nixpkgs` input pinned by rev to `9e4d5190` (the rev in ags v2.3.0's own flake.lock), with `ags.inputs.nixpkgs.follows = "ags-nixpkgs"`. A rev-pinned url is not moved by `nix flake update`.
+5. `extraPackages` gtk4/gtk4-layer-shell now come from `inputs.ags.inputs.nixpkgs`, so the GI typelibs match the gtk4 astal4 was built against.
+6. Other hosts: verse evaluates. chuu/lappy/chrono (`option catppuccin does not exist`) and ace (duplicate `boot.initrd.kernelModules` in `system/users/biwas/default.nix:45/51`) fail in files this fix doesn't touch, so those failures were already there.
+**Fix:** `withUWSM = true` and removed the Hyprland wrapper override in `system/lib/desktop/wayland/hyprland/default.nix`; added `ags` (v2.3.0) + `ags-nixpkgs` inputs to `flake.nix`; `system/users/jorge/programs/default.nix` and `system/lib/dotfiles.nix` (now takes `inputs`) use `inputs.ags.packages.${system}.{ags,gjs}`.
+**Commit:** `f4a965c`
+
+## 2026-11-17 — super-run-menu-slow-open-pkill
+
+**Symptom:** After switching the Super run menu from tofi to rofi (live calculator), it opened with a noticeable delay.
+**Affected:** lewis/jorge, `dotfiles/default/hypr/shared/workflow/default/binds/qwerty.lua:13`, `dotfiles/default/hypr/shared/scripts/run-menu.sh`
+**Root cause:** The bind ran `pkill -x rofi || pkill tofi-run || run-menu.sh` for open/close toggling. `pkill` costs ~120ms per call on lewis (~500 /proc entries scanned), and on open both pkills run and fail before rofi starts. That was 270–400ms from bind exec to rofi's layer surface mapping, vs 110–190ms for the old single-pkill tofi bind.
+**Investigation:**
+1. Timed exec→layer-mapped by polling `hyprctl layers` for the namespace. rofi alone (combi run+calc, run-only and calc-only all similar) maps in 40–60ms; tofi-run alone 13ms. Not rofi's startup.
+2. `WAYLAND_DEBUG=1`: first buffer attach ~56ms after connect, so not a slow first frame either. `no_anim` layer rule for namespace `rofi` was loaded (no configerrors).
+3. Timed the whole bind string: 270–400ms. `time (pkill -x rofi; pkill tofi-run)` = 0.7s. `pkill` ~0.12s each vs `pidof` ~0.005s.
+4. First toggle rewrite used `read -r pid < $XDG_RUNTIME_DIR/rofi.pid`. That always failed because rofi writes the pid **without a trailing newline** (`read` returns 1 at EOF), so a second rofi launched and errored "Failed to set lock on pidfile". The pidfile is also left stale after rofi exits, so the pid must be checked against `/proc/$pid/comm`.
+**Fix:** The bind now just runs `run-menu.sh`. The script toggles via rofi's own pidfile (`pid=$(<file)`, verify `/proc/$pid/comm` = `rofi`, then `kill`), with no pkill. Measured: open 40–70ms, toggle-close 20–30ms, and it still opens with a stale pidfile.
+**Commit:** `06c11d7`
+
+## 2026-11-02 — workspaces-stranded-when-mirror-source-unplugged
+
+**Symptom:** Unplugging the VG258 left the laptop on an empty workspace: no windows, and workspace binds did nothing. Replugging brought everything back.
+**Affected:** host `lewis` / user `jorge`; `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh` (`rescue_orphaned_workspaces`, `refocus_active_monitor`), Hyprland 0.56.2 `src/output/Monitor.cpp` `CMonitor::onDisconnect`.
+**Root cause:** Upstream ordering bug, exposed by eDP-1 mirroring HDMI-A-1. `onDisconnect` picks `BACKUPMON` from `monitorState()->monitors()`, which excludes mirrors, and only then calls `setMirror("")` on eDP-1. With eDP-1 as the only other output `BACKUPMON` is null, so no workspace is moved and the focused monitor is reset. eDP-1 returns on a new empty workspace 1 while the real workspaces stay on the dead output. Every `hl.dsp.focus({ workspace = N })` then fails in `resolveWorkspaceForChange` because there is no focused monitor. The watcher's existing refocus cannot help: `tryMoveFocusToMonitor` returns early when no monitor is focused, and still reports success.
+**Investigation:**
+1. `hyprland.log` at unplug: `Disconnecting Monitor HDMI-A-1 was on workspace 4`, `New monitor: WORKSPACEID 1, exists: 0`, `Removed monitor HDMI-A-1!`, and no `moveWorkspaceToMonitor` lines. Then `Keybind triggered` / `Lua warning (no_target): Bad workspace` for every Super+F and Super+G.
+2. Replug log: `moveWorkspaceToMonitor: Moving 4/5/2/3 to monitor 1`, so the workspaces had survived and were only stranded. Nothing was lost.
+3. Read v0.56.2 source at the running commit: confirmed the `BACKUPMON` then `setMirror` order and the mirror filter in `MonitorState.cpp`.
+4. Wrong assumption: the 2026-10-24 refocus looked like it should cover this. The log shows the watcher did run, and `monitorremoved` plus `monitorremovedv2` both match its case so it ran twice, yet the binds kept failing. Source explains it: `Actions::focusMonitor` needs an existing focused monitor.
+5. `Actions::moveCursor` and `Actions::focus(window)` do not need one, so both work from this state. `hyprctl dispatch "hl.dsp.workspace.move({ workspace = '99', monitor = 'HDMI-A-1' })"` returned `Workspace not found`, which proves the call parses.
+6. Not reproduced end to end: forcing the connector off from software risks the mirror crash in the 2026-08-16 entry. Logic was tested with a stubbed `hyprctl` replaying the post-unplug state (stranded workspaces, stale window, no windows, healthy).
+**Fix:** `apply_topology` now runs `rescue_orphaned_workspaces`: any workspace whose monitor is not active moves to the first active monitor, then focus returns to the last focused window (tracked from `activewindowv2`) or the first stranded window. `refocus_active_monitor` warps the cursor to the monitor centre when nothing is focused, because that path does set the focused monitor.
+**Commit:** `98c5beb`
+
+## 2026-10-31 — mako-not-rendering-again-after-edp1-mirror (durable restart in glasses watcher)
+
+**Symptom:** "seems like notis arent working (for phonetic at least)". No toasts from Phonetic or anything else since login.
+**Affected:** host `lewis` / user `jorge`; `dotfiles/default/hypr/shared/scripts/glasses-mirror-watcher.sh:106` (fix), mako runtime state.
+**Root cause:** Recurrence of the 2026-08-27 entry, now deterministic. mako starts under its user unit at login (10:10:27, same second as Hyprland) and binds its layer surface to the output that is current at that moment. A few seconds later the glasses watcher's `apply_topology` turns eDP-1 into a mirror of HDMI-A-1 (same mechanism as the 2026-10-24 windowless-Chrome entry). mako keeps owning `org.freedesktop.Notifications` and queues everything, but never creates a `namespace: notifications` layer on HDMI-A-1 again, so nothing renders. Every login since the mirror watcher landed has been like this; it only got noticed when Phonetic's toasts were missed.
+**Investigation:**
+1. Grepped FIXES.md first → 2026-08-27 entry gave the exact one-line test. `pgrep -a mako` → PID 3602 alive; `systemctl --user status mako` → active under its unit this time (unlike August), so a plain unit restart would work.
+2. `busctl` GetNameOwner → `:1.37` (mako). `makoctl mode` → `default`, not DND. `makoctl list` → `Notification 21: Phonetic, urgency low` stuck in the queue — the persistent recording toast, never shown.
+3. Decisive check: `notify-send -t 8000` then `hyprctl layers` while it was live → HDMI-A-1 had only `namespace: waybar`. No notifications layer. Accepted, queued, not rendered.
+4. `hyprctl monitors -j` → only `HDMI-A-1` (eDP-1 is a mirror, so hidden). `journalctl --user -u mako -b` → started 10:10:27, nothing else; mako logs nothing when it loses its output.
+**Fix:** Runtime: `systemctl --user restart mako` → new PID immediately created `Layer …: xywh: 1600 0 320 62, namespace: notifications` on HDMI-A-1 and a test notify-send rendered. Durable: `apply_topology` in `glasses-mirror-watcher.sh` now ends with `systemctl --user try-restart mako.service` after `refocus_active_monitor`, so mako is bounced on every topology apply (startup passes at 0/2/5 s and hotplug). `try-restart` is a no-op if mako isn't running. Cost: any live toast at the moment of a hotplug is dropped, which is acceptable since it would not have been drawn on the right output anyway. Takes effect next login (script is symlinked; the running watcher already sourced the old copy).
+**Commit:** `4348a34`
+
 ## 2026-10-24 — stale-last-monitor-after-edp1-mirror-aborts-window-maps
 
 **Symptom:** "nope..": fifth+ recurrence. After login Chrome and Discord run but show no window; this time with the multi-attempt launcher live. Attempts 1 and 2 were windowless, attempt 3 (T+~3.5 min) mapped both — right after Jorge pressed Super+3 / Super+5.

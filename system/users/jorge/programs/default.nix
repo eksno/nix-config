@@ -8,6 +8,7 @@
   imports = [
     ./obs.nix
     ./adspower.nix
+    ./rofi.nix
     ../../../lib/phonetic-rescue
   ];
 
@@ -122,6 +123,18 @@
     pulsemixer # TUI audio device and volume control
     speechd
     eww
+    # ags v2 (Astal) for the toucan keyboard cheatsheet — GTK4 layer-shell
+    # widgets. nixpkgs' ags wrapper propagates only gtk3 typelibs; pass
+    # gtk4 + gtk4-layer-shell through extraPackages so they land in the
+    # wrapper's buildInputs and EXTRA_GIR_DIRS.
+    # ags comes from the upstream flake (nixpkgs dropped it); gtk4 is taken
+    # from ags' own nixpkgs pin so its typelibs match the astal4 it was built
+    # against.
+    (inputs.ags.packages.${pkgs.stdenv.hostPlatform.system}.ags.override {
+      extraPackages =
+        with inputs.ags.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+        [ gtk4 gtk4-layer-shell ];
+    })
     waybar
     libreoffice-fresh
     dbeaver-bin
