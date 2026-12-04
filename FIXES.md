@@ -13,7 +13,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 3. What helped others: pinning the i915 IRQ to a single core with that core's deep C-states disabled (Arch #3, #6, #7); disabling VT-d (Launchpad #7: daily → weekly) or Intel VMD in BIOS (Arch #5, also an ASUS ZenBook 14).
 4. lewis state: i915 IRQ 225 affinity `0-21`; VMD enabled (`8086:7d0b`, NVMe behind it); IOMMU active (dmar0/dmar1); BIOS .311.
 **Fix:** New oneshot `gpu-irq-pin` service (+ resume hook): i915 IRQ → cpu12 (first E-core), C6/C10 disabled on cpu12 only. Next levers if hangs continue: `intel_iommu=igfx_off`, or BIOS VMD/VT-d off (initrd already has `nvme`, so VMD-off should boot).
-**Commit:** (pending)
+**Commit:** `89ca426`
 
 ## 2026-11-21 — mirror-lost-after-config-reload
 
