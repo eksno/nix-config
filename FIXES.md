@@ -2,6 +2,21 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-03 — discord-1.0.171-blank-splash-missing-localModulesRoot
+
+**Symptom:** After the 18:58 rebuild (nixpkgs 2026-11-21 → 2026-12-01), Discord "won't launch": a small blank floating window (class `Discord`, empty title) appears and nothing else. `launch-retry.sh` killed and relaunched it 4 times, then gave up.
+**Affected:** lewis/jorge, `system/users/jorge/programs/discord-fix.nix`, `system/users/jorge/programs/default.nix:12`
+**Root cause:** nixpkgs bug NixOS/nixpkgs#587050. Discord 1.0.170+ dropped the legacy module updater; the new one only loads modules from `localModulesRoot` in `resources/build_info.json`, which the package at nixpkgs `c555305` doesn't set. Bootstrap dies with `fatal: Error: Cannot find module 'discord_desktop_core'` and leaves the splash window up with every process at 0 CPU. Fixed upstream in NixOS/nixpkgs#596428 (merged to master 2026-12-02, not yet in nixos-unstable on 12-03).
+**Investigation:**
+1. `journalctl --user`: 5 `app-discord-*.scope` starts since 22:01, no Discord process left, no coredump, no output in the scope.
+2. `~/.cache/launch-retry.log`: watchdog saw `"class":"Discord"` but wanted `discord`, SIGTERMed the tree each time. **Wrong turn:** assumed the class had been renamed and made `has_window` case-insensitive. That would have made the watchdog accept the dead splash. Reverted: the real main window is still class `discord`; capital `Discord` is only the splash.
+3. Launched by hand: window stays 549x422 floating with empty title, all processes `00:00:00` CPU after 83s, `renderer_js.log` untouched since 18:58 → hung before the main app.
+4. No console output because the wrapper does `[ -t 1 ] || exec > /dev/null 2>&1`. Ran it under a pty (`script -qfc discord log`) → the `Cannot find module` error.
+5. `~/.config/discord/1.0.171/modules` is a valid symlink to the store modules (the package's `discord-stage-modules`), so the files exist; Discord just never looks there.
+6. Built the upstream fix out-of-tree (`nix build -f`, no sudo) and ran it: `build_info.json` gains `disableUpdater` + `localModulesRoot`, Discord reaches `Friends - Discord`, class `discord`, on ws 3.
+**Fix:** Overlay in `discord-fix.nix` overriding `unwrappedDiscord.postInstall` with the upstream jq patch. Self-disabling: it is skipped when upstream's `postInstall` already mentions `localModulesRoot`, so delete the file after a later nixpkgs bump. Debug tip for any nixpkgs Electron app that prints nothing: run it under `script` to get a tty.
+**Commit:** (pending)
+
 ## 2026-12-03 — i915-guc-tlb-timeout-gpu-hang-irq-pin
 
 **Symptom:** Hyprland crashed 3x in one day on lewis (16:52, 17:45, 18:04); user re-logs in with ctrl+m each time. Escalation of the 2026-10-20 chain (boots -4..-2 had 1 TLB timeout each and no hangs; boot -1 had 14 timeouts and 2 hangs).
