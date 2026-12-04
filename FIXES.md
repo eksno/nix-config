@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-03 — i915-guc-tlb-timeout-gpu-hang-irq-pin
+
+**Symptom:** Hyprland crashed 3x in one day on lewis (16:52, 17:45, 18:04); user re-logs in with ctrl+m each time. Escalation of the 2026-10-20 chain (boots -4..-2 had 1 TLB timeout each and no hangs; boot -1 had 14 timeouts and 2 hangs).
+**Affected:** lewis/jorge, `system/hosts/lewis/gpu-irq-pin.nix`, `system/hosts/lewis/default.nix:12`
+**Root cause:** Known Meteor Lake i915 bug: `GT0: GUC: TLB invalidation response timed out` → `Fence expiration ... .Hyprland-wrapp` → `GPU HANG: ecode 12:1:85dffffb` → Hyprland SIGABRT (+ xdg-desktop-portal-hyprland SIGSEGV). No upstream kernel fix yet (Launchpad #2085434 open, freedesktop drm/i915 #14469).
+**Investigation:**
+1. `journalctl -k -b` / `coredumpctl list` — identical chain to 2026-10-20 entry; Hyprland 0.57.2 coredumps at each hang time.
+2. Upstream reading (Launchpad #2085434, bbs.archlinux.org #308313): switching to `xe` did NOT help (#7, #11 still hang on xe), `i915.enable_psr=0` / `enable_dc=0` did NOT help (#8, #11, Arch #1). So the memory's earlier "soften PSR/DC or try xe" candidate is a dead end; not tried.
+3. What helped others: pinning the i915 IRQ to a single core with that core's deep C-states disabled (Arch #3, #6, #7); disabling VT-d (Launchpad #7: daily → weekly) or Intel VMD in BIOS (Arch #5, also an ASUS ZenBook 14).
+4. lewis state: i915 IRQ 225 affinity `0-21`; VMD enabled (`8086:7d0b`, NVMe behind it); IOMMU active (dmar0/dmar1); BIOS .311.
+**Fix:** New oneshot `gpu-irq-pin` service (+ resume hook): i915 IRQ → cpu12 (first E-core), C6/C10 disabled on cpu12 only. Next levers if hangs continue: `intel_iommu=igfx_off`, or BIOS VMD/VT-d off (initrd already has `nvme`, so VMD-off should boot).
+**Commit:** (pending)
+
 ## 2026-11-21 — mirror-lost-after-config-reload
 
 **Symptom:** on lewis with the VG258 plugged in, workspaces were split across two screens ("some workspaces on one and others on the other") when they should have been mirrored.
