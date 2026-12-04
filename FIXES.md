@@ -15,7 +15,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 5. `~/.config/discord/1.0.171/modules` is a valid symlink to the store modules (the package's `discord-stage-modules`), so the files exist; Discord just never looks there.
 6. Built the upstream fix out-of-tree (`nix build -f`, no sudo) and ran it: `build_info.json` gains `disableUpdater` + `localModulesRoot`, Discord reaches `Friends - Discord`, class `discord`, on ws 3.
 **Fix:** Overlay in `discord-fix.nix` overriding `unwrappedDiscord.postInstall` with the upstream jq patch. Self-disabling: it is skipped when upstream's `postInstall` already mentions `localModulesRoot`, so delete the file after a later nixpkgs bump. Debug tip for any nixpkgs Electron app that prints nothing: run it under `script` to get a tty.
-**Commit:** (pending)
+**Commit:** `53269f0`
 
 ## 2026-12-03 — i915-guc-tlb-timeout-gpu-hang-irq-pin
 
