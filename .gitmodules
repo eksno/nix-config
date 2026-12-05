@@ -1,3 +1,6 @@
 [submodule "dotfiles/default/tmux/plugins/tpm"]
 	path = dotfiles/default/tmux/plugins/tpm
 	url = https://github.com/tmux-plugins/tpm
+[submodule "themes"]
+	path = themes
+	url = https://github.com/startino/themes

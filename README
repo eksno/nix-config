@@ -29,3 +29,26 @@ When you're done with configuration, run `./update.sh`
 
 After all that run `nix-env --uninstall git vim` to make it all declarative
 again, don't worry they're still installed through your config
+
+## Shared themes
+
+The `themes/` submodule pins the Startino theme files for every host and user.
+It contains generated files, so installation does not require Bun or a theme build.
+The separate `~/themes` checkout is not used by this configuration.
+
+After pulling, run `./apply.sh` to keep the existing Nix dependency versions.
+Run `./update.sh` to update those versions as well. Both scripts initialize
+submodules, install missing TPM and Catppuccin plugins, and link the tmux themes.
+Catppuccin is pinned to v2.3.0 so the theme renderer is consistent across machines.
+After a successful rebuild, they reload the current user's tmux configuration.
+Kitty reads its Neptune theme from the same submodule. Reload Kitty with
+`Ctrl+Shift+F5` to refresh existing windows.
+
+Theme preparation stops if `themes/` contains uncommitted changes or a required
+repository cannot be fetched. It also preserves edits to tracked Catppuccin files.
+For a direct `nixos-rebuild` invocation, first run
+`./scripts/prepare-dotfiles.sh` as your normal user.
+
+To select a new theme version, check out the desired commit inside `themes/`.
+Stage `themes` in this repository and commit the updated submodule revision.
+Normal apply/update runs use that recorded revision; they do not follow the theme repository's latest branch.

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
+set -e
 
 # Verify not sudo
 [[ -z $SUDO_USER ]] && echo "Running" || exit
 
+repo_path="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+bash "$repo_path/scripts/prepare-dotfiles.sh"
+
 sudo mv /etc/nixos /etc/nixos.bak  # Backup the original configuration
 sudo ln -s ~/nix-config/ /etc/nixos
-
-git -C ~/nix-config submodule update --init --recursive
 
 echo "Done! Continue with installation by reading the README"

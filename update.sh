@@ -3,6 +3,9 @@
 # Verify not sudo
 [[ -z $SUDO_USER ]] && echo "Running" || exit
 
+repo_path="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$repo_path" || exit 1
+
 # ---- Parse args ----
 do_nix=false
 reconfigure=false
@@ -68,6 +71,9 @@ if [[ -z "${NIXCFG_SKIP_DISK_CHECK:-}" ]]; then
     fi
 fi
 
+# Prepare the pinned themes and tmux plugins before changing the system.
+bash "$repo_path/scripts/prepare-dotfiles.sh" || exit 1
+
 # Use `sudo -A` when SUDO_ASKPASS is set (lets non-TTY callers like Claude Code
 # authenticate via secure-askpass); fall back to plain `sudo` otherwise.
 SUDO=("sudo")
@@ -126,7 +132,7 @@ if $do_nix; then
     git add .
 
     # Apply the updates
-    "${SUDO[@]}" nixos-rebuild switch --flake "./#$host" --impure
+    "${SUDO[@]}" nixos-rebuild switch --flake "./#$host" --impure || exit 1
 
     # It won't find paths not staged, we git add .
     git add .
@@ -135,6 +141,11 @@ if $do_nix; then
     $metered || nix flake update
 
     df -h /boot
+
+    # Apply theme and key binding changes to an existing local tmux server.
+    if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
+        tmux source-file "$HOME/.config/tmux/tmux.conf"
+    fi
 
     # Reload Hyprland so any new keybinds / windowrules in dotfiles take
     # effect without dropping the user back onto a stock-default layout.
