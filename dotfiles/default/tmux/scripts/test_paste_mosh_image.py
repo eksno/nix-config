@@ -70,13 +70,19 @@ class PasteTests(unittest.TestCase):
         self.assertIn("-d", args)
         self.assertEqual(args[-2:], ("-t", "%99"))
         self.assertFalse(self.commands("send-keys"))
+        # Printing a format query is silent; status messages freeze pane
+        # updates unless explicitly configured otherwise.
+        messages = [args for args, _ in self.commands("display-message") if "-p" not in args]
+        self.assertEqual(messages, [])
 
     def test_failed_upload_never_pastes_a_path_or_ctrl_v(self):
         self.upload.side_effect = subprocess.CalledProcessError(255, ["ssh"])
         paste_image.paste("/tmp/test-socket", "%99")
         self.assertFalse(self.commands("load-buffer"))
         self.assertFalse(self.commands("send-keys"))
-        self.assertIn("Image paste failed", self.commands("display-message")[-1][0][-1])
+        error_args = self.commands("display-message")[-1][0]
+        self.assertIn("Image paste failed", error_args[-1])
+        self.assertIn("-C", error_args)
 
     def test_replaced_mosh_process_never_receives_late_paste(self):
         self.target.side_effect = [("123", "456", "pluto"), ("123", "789", "pluto")]

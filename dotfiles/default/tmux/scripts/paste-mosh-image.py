@@ -90,7 +90,8 @@ def paste(socket, pane):
         return run("tmux", "-S", socket, *args, **kwargs)
 
     def notify(message):
-        tmux("display-message", "-d", "6000", "-t", pane, message)
+        # Error messages must not pause updates in the target pane.
+        tmux("display-message", "-C", "-d", "6000", "-t", pane, message)
 
     try:
         tty = tmux("display-message", "-p", "-t", pane, "#{pane_tty}").stdout.decode().strip()
@@ -113,7 +114,6 @@ def paste(socket, pane):
         if image is None:
             tmux("send-keys", "-t", pane, "C-v")
             return
-        notify("Uploading clipboard image...")
         path = upload(target[2], *image)
         if mosh_target(tty) != target:
             raise ValueError("The Mosh session changed during upload. Copy the image and paste again.")
@@ -126,7 +126,6 @@ def paste(socket, pane):
         finally:
             subprocess.run(["tmux", "-S", socket, "delete-buffer", "-b", buffer],
                            capture_output=True, timeout=10)
-        notify("Image pasted. Add your prompt, then press Enter.")
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         if isinstance(error, ValueError):
             reason = str(error)
