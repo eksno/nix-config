@@ -1,12 +1,15 @@
 # Laptop karaoke
 
-Run `karaoke` to reuse the last microphone, speakers, monitor volume, and latency.
+Run `karaoke` to reuse the last microphone, speakers, monitor volume, latency, and EQ.
 Run `karaoke off` to stop monitoring and restore the previous audio routes.
 The command uses a temporary user service. It does not start at login.
 
 ```sh
 karaoke                   # Resume the last setup (first use: laptop mic, 35%).
 karaoke volume 50         # Change only the microphone monitor volume.
+karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
+karaoke eq radio          # Narrow old-radio tone.
+karaoke eq flat           # Remove the voice EQ.
 karaoke status            # Show service state, devices, and monitor volume.
 karaoke off
 karaoke on --latency 20   # Try a larger buffer if audio crackles.
@@ -102,6 +105,20 @@ The command does not change card profiles or restart WirePlumber.
 If no internal devices appear, first resolve the host's audio profile problem.
 See `memory/verse-audio-profile-off-recurring.md`.
 
+## Voice EQ
+
+`karaoke eq vocal` uses a 100 Hz high-pass filter, a broad 3 dB cut at 300 Hz,
+and a 6.5 kHz low-pass filter. `karaoke eq radio` uses a 300 Hz high-pass filter,
+a broad 2 dB boost at 1.2 kHz, and a 3.2 kHz low-pass filter. These are starting
+points for listening tests, not measured corrections for this microphone.
+The radio preset changes the timbre; a transatlantic accent requires vocal delivery.
+
+The filters use [PipeWire's native biquads](https://docs.pipewire.org/page_module_filter_chain.html).
+`karaoke eq flat` restores direct monitoring without the EQ filters. Switching
+presets briefly restarts the service, preserves the current monitor level, and
+saves the selection for the next start. Echo cancellation remains enabled with
+all three presets. EQ does not repair clipping or guarantee removal of pulsing.
+
 ## Manual stop
 
 Press **Super+Escape** to stop karaoke, or run
@@ -110,7 +127,7 @@ works while the screen is locked. It stops the monitor before removing its echo
 reference. Echo cancellation remains enabled.
 
 The automatic tone detector and notch filters were removed after a held high note
-around 656 Hz caused a false shutdown. The monitor now uses a direct PipeWire
+around 656 Hz caused a false shutdown. The flat preset uses a direct PipeWire
 loopback from the echo-cancelled microphone. There is no automatic feedback cutoff.
 
 Live tests found that loud singing overloaded the C920 input at 44 dB and 34 dB

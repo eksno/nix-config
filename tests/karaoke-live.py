@@ -48,6 +48,11 @@ try:
     assert len(initial_ids) == 5, initial_ids
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
+    for preset in ("vocal", "radio", "flat"):
+        print(run(command, "eq", preset))
+        state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+        assert state["eq"] == preset
+        assert len(nodes()) == 5
     print(run(command, "volume", "0"))
     stream = next(s for s in devices("sink-inputs")
                   if s.get("properties", {}).get("node.name") == "karaoke.monitor")
