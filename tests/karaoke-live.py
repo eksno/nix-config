@@ -53,6 +53,11 @@ try:
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["eq"] == preset
         assert len(nodes()) == 5
+    for mode in ("mobile", "standard"):
+        print(run(command, "--aec", mode))
+        state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+        assert state["aec"] == mode
+        assert len(nodes()) == 5
     print(run(command, "volume", "0"))
     stream = next(s for s in devices("sink-inputs")
                   if s.get("properties", {}).get("node.name") == "karaoke.monitor")

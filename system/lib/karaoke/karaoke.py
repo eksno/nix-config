@@ -73,7 +73,7 @@ def select_device(devices, kind, explicit=None):
     return device, port
 
 
-def echo_config(source, sink):
+def echo_config(source, sink, mode="standard"):
     pinned = {"node.dont-reconnect": True, "node.dont-fallback": True}
     return {
         "library.name": "aec/libspa-aec-webrtc", "monitor.mode": True,
@@ -81,7 +81,7 @@ def echo_config(source, sink):
         "node.latency": "480/48000",
         "aec.args": {"webrtc.gain_control": False, "webrtc.noise_suppression": False,
                      "webrtc.voice_detection": False, "webrtc.transient_suppression": False,
-                     "webrtc.high_pass_filter": True},
+                     "webrtc.high_pass_filter": True, "webrtc.mobile_mode": mode == "mobile"},
         "capture.props": {**pinned, "node.name": "karaoke.capture", "target.object": source,
                           **({"node.force-quantum": 480} if source.startswith("bluez_input.") else {})},
         "source.props": {"node.name": SOURCE, "node.description": "Karaoke microphone",
@@ -143,6 +143,7 @@ def load_settings():
         assert type(data["volume"]) is int and 0 <= data["volume"] <= 1000
         assert type(data["latency"]) is int and 10 <= data["latency"] <= 100
         assert data.get("eq", "flat") in ("flat", *EQ_PRESETS)
+        assert data.get("aec", "standard") in ("standard", "mobile")
         return data
     except (ValueError, KeyError, AssertionError, TypeError) as error:
         raise RuntimeError(f"Invalid saved karaoke settings: {path}. Remove the file to reset defaults.") from error
@@ -239,7 +240,7 @@ def worker(args):
                     live = next(s for s in items("sink-inputs") if s["index"] == index)
                     return next(s["name"] for s in items("sinks") if s["index"] == live["sink"])
                 change("move-sink-input", index, old_sink, sink["name"], current_sink)
-        config = json.dumps(echo_config(source["name"], sink["name"]))
+        config = json.dumps(echo_config(source["name"], sink["name"], args.aec))
         children.append(subprocess.Popen(["pw-cli", "-m", "load-module",
                                           "libpipewire-module-echo-cancel", config],
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
@@ -258,11 +259,11 @@ def worker(args):
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
         wait_for(monitor_input, children)
         set_volume(args.volume)
-        data = {"sink": sink["name"], "source": source["name"], "latency_ms_requested": args.latency, "eq": args.eq}
+        data = {"sink": sink["name"], "source": source["name"], "latency_ms_requested": args.latency, "eq": args.eq, "aec": args.aec}
         temporary = state.with_suffix(".tmp")
         temporary.write_text(json.dumps(data))
         saved = {"source": source["name"], "sink": sink["name"],
-                 "volume": args.volume, "latency": args.latency, "eq": args.eq}
+                 "volume": args.volume, "latency": args.latency, "eq": args.eq, "aec": args.aec}
         save_settings(saved)
         temporary.replace(state)
         print("Karaoke is on. Run karaoke off to stop.", flush=True)
@@ -328,6 +329,7 @@ def main():
     parser.add_argument("--source", help="Override the microphone node name.")
     parser.add_argument("--sink", help="Override the speaker node name.")
     parser.add_argument("--eq", choices=("flat", *EQ_PRESETS), help="Voice EQ (default: last used, initially flat).")
+    parser.add_argument("--aec", choices=("standard", "mobile"), help="Echo canceller (default: last used, initially standard).")
     args = parser.parse_args()
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
@@ -343,7 +345,7 @@ def main():
         return
     with (runtime_dir() / "control.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "eq" or (args.command == "on" and args.eq is not None):
+        if args.command == "eq" or (args.command == "on" and (args.eq is not None or args.aec is not None)):
             if args.command == "eq":
                 args.eq = args.level
             stream = monitor_input()
@@ -382,7 +384,7 @@ def main():
                 print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
                 return
             saved = load_settings()
-            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "flat")):
+            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "flat"), ("aec", "standard")):
                 if getattr(args, key) is None:
                     setattr(args, key, saved.get(key, default))
             # Fail before starting the service if device selection is impossible.
@@ -393,7 +395,7 @@ def main():
             (runtime_dir() / "state.json").unlink(missing_ok=True)
             run("systemctl", "--user", "reset-failed", UNIT, check=False)
             command = [sys.executable, str(Path(__file__).resolve()), "_run",
-                       "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq]
+                       "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq, "--aec", args.aec]
             for option in ("source", "sink"):
                 if getattr(args, option):
                     command += ["--" + option, getattr(args, option)]
@@ -406,7 +408,7 @@ def main():
             except RuntimeError:
                 run("systemctl", "--user", "stop", UNIT, check=False)
                 raise
-            print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. Stop: karaoke off")
+            print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. AEC: {args.aec}. Stop: karaoke off")
 
 
 if __name__ == "__main__":

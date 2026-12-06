@@ -105,6 +105,17 @@ The command does not change card profiles or restart WirePlumber.
 If no internal devices appear, first resolve the host's audio profile problem.
 See `memory/verse-audio-profile-off-recurring.md`.
 
+## Echo-canceller comparison
+
+`karaoke --aec mobile` switches to WebRTC's alternate mobile echo canceller.
+`karaoke --aec standard` switches back. Both preserve the current monitor level
+and save the mode for the next start. The first-use default remains standard.
+Mobile is an experimental comparison, not a promise of better singing quality.
+
+The installed WebRTC audio-processing 2.1 library contains the mobile canceller,
+and a silent graph test confirmed it produces audio at the current graph rate.
+The mode is exposed by the [PipeWire WebRTC adapter](https://raw.githubusercontent.com/PipeWire/pipewire/1.6.11/spa/plugins/aec/aec-webrtc.cpp).
+
 ## Voice EQ
 
 `karaoke eq vocal` uses a 100 Hz high-pass filter, a broad 3 dB cut at 300 Hz,
