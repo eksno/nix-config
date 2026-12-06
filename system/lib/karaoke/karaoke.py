@@ -143,7 +143,7 @@ def load_settings():
         assert type(data["volume"]) is int and 0 <= data["volume"] <= 1000
         assert type(data["latency"]) is int and 10 <= data["latency"] <= 100
         assert data.get("eq", "flat") in ("flat", *EQ_PRESETS)
-        assert data.get("aec", "standard") in ("standard", "mobile")
+        assert data.get("aec", "standard") in ("standard", "mobile", "gentle")
         return data
     except (ValueError, KeyError, AssertionError, TypeError) as error:
         raise RuntimeError(f"Invalid saved karaoke settings: {path}. Remove the file to reset defaults.") from error
@@ -241,9 +241,16 @@ def worker(args):
                     return next(s["name"] for s in items("sinks") if s["index"] == live["sink"])
                 change("move-sink-input", index, old_sink, sink["name"], current_sink)
         config = json.dumps(echo_config(source["name"], sink["name"], args.aec))
+        echo_environment = os.environ.copy()
+        if args.aec == "gentle":
+            library = os.environ.get("KARAOKE_AEC_GENTLE_LIB")
+            if not library or not Path(library).is_file():
+                raise RuntimeError("Gentle AEC library is unavailable. Use karaoke --aec standard.")
+            echo_environment["LD_PRELOAD"] = library
         children.append(subprocess.Popen(["pw-cli", "-m", "load-module",
                                           "libpipewire-module-echo-cancel", config],
-                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         env=echo_environment))
         wait_for(lambda: any(s["name"] == SOURCE for s in items("sources")), children)
         pinned = {"node.dont-reconnect": True, "node.dont-fallback": True}
         monitor_command = [
@@ -329,7 +336,7 @@ def main():
     parser.add_argument("--source", help="Override the microphone node name.")
     parser.add_argument("--sink", help="Override the speaker node name.")
     parser.add_argument("--eq", choices=("flat", *EQ_PRESETS), help="Voice EQ (default: last used, initially flat).")
-    parser.add_argument("--aec", choices=("standard", "mobile"), help="Echo canceller (default: last used, initially standard).")
+    parser.add_argument("--aec", choices=("standard", "mobile", "gentle"), help="Echo canceller (default: last used, initially standard).")
     args = parser.parse_args()
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
@@ -402,6 +409,7 @@ def main():
             run("systemd-run", "--user", "--collect", "--unit", UNIT,
                 "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
                 "--setenv=PATH=" + os.environ["PATH"],
+                "--setenv=KARAOKE_AEC_GENTLE_LIB=" + os.environ.get("KARAOKE_AEC_GENTLE_LIB", ""),
                 "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
             try:
                 wait_for(lambda: (runtime_dir() / "state.json").exists(), [])

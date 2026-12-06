@@ -116,6 +116,28 @@ The installed WebRTC audio-processing 2.1 library contains the mobile canceller,
 and a silent graph test confirmed it produces audio at the current graph rate.
 The mode is exposed by the [PipeWire WebRTC adapter](https://raw.githubusercontent.com/PipeWire/pipewire/1.6.11/spa/plugins/aec/aec-webrtc.cpp).
 
+### Gentle standard cancellation experiment
+
+`karaoke --aec gentle` keeps AEC3 and enables only
+`WebRTC-Aec3EnforceMoreTransparentNormalSuppressorTuning`. In the installed
+WebRTC audio-processing 2.1 source, this changes the low-frequency normal
+suppression thresholds from 0.3/0.4 to 0.4/0.5. Linear echo subtraction and the
+other suppression controls remain unchanged. This is an experimental internal
+WebRTC setting, not a guarantee against vocal cuts or feedback.
+
+A small preload library initializes that field trial before the echo-canceller
+module loads. Only its `pw-cli` child gets `LD_PRELOAD`; PipeWire, browsers,
+recorders, and other applications do not. The build checks that the experiment
+exists in the matching WebRTC source. Startup verifies the selected trial and
+writes a journal message. The normal default remains standard.
+
+The mobile-mode listening test produced feedback and was stopped with
+Super+Escape. It is not the preferred alternative for this setup.
+
+A manual 564 Hz, -12 dB, Q 10 EQ cut removed the idle ringing in one comparison,
+but the held note still had deep cuts after standard cancellation. That manual
+EQ adjustment is temporary and is lost on restart unless reapplied.
+
 ## Voice EQ
 
 `karaoke eq vocal` uses a 100 Hz high-pass filter, a broad 3 dB cut at 300 Hz,
