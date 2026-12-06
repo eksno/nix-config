@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Run manually in a desktop session: python3 tests/karaoke-live.py PACKAGE/bin/karaoke.
+
+Starts a silent monitor, checks cleanup, and stops it. Requires pactl and pw-dump.
+"""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+command = str(Path(sys.argv[1]).resolve())
+
+
+def run(*args, check=True):
+    return subprocess.run(args, text=True, capture_output=True, check=check).stdout.strip()
+
+
+def devices(kind):
+    return json.loads(run("pactl", "-f", "json", "list", kind))
+
+
+def nodes():
+    return [n for n in json.loads(run("pw-dump"))
+            if n["type"].endswith(":Node")
+            and "karaoke" in n.get("info", {}).get("props", {}).get("node.name", "")]
+
+
+def snapshot():
+    return {
+        "defaults": [run("pactl", "get-default-" + kind) for kind in ("sink", "source")],
+        "devices": {d["name"]: {key: d.get(key) for key in ("mute", "volume", "active_port")}
+                    for kind in ("sinks", "sources") for d in devices(kind)
+                    if not d["name"].endswith(".monitor")},
+    }
+
+
+assert not nodes(), "Stop the existing karaoke session before this test."
+baseline = snapshot()
+try:
+    print(run(command, "on", "--volume", "0"))
+    initial_ids = {n["id"] for n in nodes()}
+    assert len(initial_ids) == 6, initial_ids
+    print(run(command, "on"))
+    assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
+    print(run(command, "volume", "0"))
+    stream = next(s for s in devices("sink-inputs")
+                  if s.get("properties", {}).get("node.name") == "karaoke.monitor")
+    assert all(v["value"] == 0 for v in stream["volume"].values())
+    print(run(command, "off"))
+    assert not nodes(), "Nodes remained after shutdown."
+    assert snapshot() == baseline, "Audio settings changed after shutdown."
+    # Fail before activation when the caller selects a device that does not exist.
+    result = subprocess.run([command, "on", "--source", "karaoke.nonexistent"], capture_output=True)
+    assert result.returncode != 0
+    assert not nodes() and snapshot() == baseline
+    # Losing the AEC process must also stop the monitor and restore audio settings.
+    print(run(command, "on", "--volume", "0"))
+    objects = json.loads(run("pw-dump"))
+    capture = next(n for n in nodes() if n["info"]["props"]["node.name"] == "karaoke.capture")
+    client_id = capture["info"]["props"]["client.id"]
+    client = next(o for o in objects if o["id"] == client_id)
+    pid = int(client["info"]["props"]["application.process.id"])
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(100):
+        if run("systemctl", "--user", "is-active", "karaoke", check=False) not in ("active", "deactivating"):
+            break
+        time.sleep(0.1)
+    assert not nodes(), "The monitor remained after AEC failure."
+    assert snapshot() == baseline, "Audio settings changed after AEC failure."
+    print("PASS: duplicate starts, volume, shutdown, invalid device, and AEC failure cleanup")
+finally:
+    run(command, "off", check=False)

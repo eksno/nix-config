@@ -10,6 +10,7 @@
     ../dotfiles.nix
     ../fish.nix
     ../fonts.nix
+    ../karaoke
     ../system.nix
   ];
 

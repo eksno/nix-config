@@ -1,0 +1,62 @@
+"""Device-selection and graph-configuration checks without changing live audio."""
+import importlib.util
+from pathlib import Path
+import unittest
+import sys
+sys.path.insert(0, str(Path(__file__).parents[1] / "system/lib/karaoke"))
+
+spec = importlib.util.spec_from_file_location("karaoke", Path(__file__).parents[1] / "system/lib/karaoke/karaoke.py")
+karaoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(karaoke)
+
+
+def device(name, description, kind="Mic", bus="pci", available="availability unknown", priority=100):
+    return {"name": name, "description": description,
+            "properties": {"device.api": "alsa", "device.bus": bus},
+            "ports": [{"name": description, "description": description, "type": kind,
+                       "availability": available, "priority": priority}]}
+
+
+class SelectionTests(unittest.TestCase):
+    def test_digital_mic_beats_unplugged_headset_and_usb(self):
+        internal = device("dmic", "Digital Microphone")
+        devices = [device("usb", "USB Microphone", bus="usb"),
+                   device("headset", "Stereo Microphone", available="not available", priority=200), internal]
+        self.assertEqual(karaoke.select_device(devices, "source")[0], internal)
+
+    def test_speaker_beats_hdmi_and_headphones(self):
+        speaker = device("internal", "Speaker", "Speaker")
+        devices = [device("hdmi", "HDMI", "HDMI"), device("phones", "Headphones", "Headphones"), speaker]
+        self.assertEqual(karaoke.select_device(devices, "sink")[0], speaker)
+
+    def test_missing_internal_device_does_not_fall_back(self):
+        with self.assertRaises(RuntimeError):
+            karaoke.select_device([device("usb", "USB microphone", bus="usb")], "source")
+
+    def test_explicit_usb_override(self):
+        usb = device("usb", "USB microphone", bus="usb")
+        self.assertEqual(karaoke.select_device([usb], "source", "usb")[0], usb)
+
+    def test_unique_description_selects_webcam(self):
+        webcam = device("usb-logitech", "C920 PRO HD Webcam", bus="usb")
+        self.assertEqual(karaoke.select_device([webcam], "source", "c920")[0], webcam)
+
+    def test_ambiguous_description_requires_exact_name(self):
+        with self.assertRaises(RuntimeError):
+            karaoke.select_device([device("a", "USB Mic"), device("b", "USB Mic")], "source", "USB")
+
+    def test_monitor_cannot_be_a_microphone(self):
+        with self.assertRaises(RuntimeError):
+            karaoke.select_device([device("speaker.monitor", "Digital Microphone")], "source", "speaker.monitor")
+
+    def test_reference_follows_selected_speaker_not_default(self):
+        config = karaoke.echo_config("internal-mic", "internal-speaker")
+        self.assertTrue(config["monitor.mode"])
+        self.assertEqual(config["sink.props"]["target.object"], "internal-speaker")
+        self.assertEqual(config["capture.props"]["target.object"], "internal-mic")
+        self.assertFalse(config["aec.args"]["webrtc.gain_control"])
+        self.assertFalse(config["aec.args"]["webrtc.noise_suppression"])
+
+
+if __name__ == "__main__":
+    unittest.main()
