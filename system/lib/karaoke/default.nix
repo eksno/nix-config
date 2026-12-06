@@ -26,7 +26,7 @@ in
   environment.systemPackages = [
     (pkgs.writeShellApplication {
       name = "karaoke";
-      runtimeInputs = [ pkgs.python3 pkgs.pipewire pkgs.pulseaudio pkgs.systemd pkgs.wireplumber ];
+      runtimeInputs = [ pkgs.python3 pkgs.pipewire pkgs.pulseaudio pkgs.systemd pkgs.wireplumber pkgs.fzf ];
       text = ''
         export KARAOKE_AEC_GENTLE_LIB="${gentleAec}/lib/libkaraoke-gentle-aec.so"
         exec python3 ${./.}/karaoke.py "$@"

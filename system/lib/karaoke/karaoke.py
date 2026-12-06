@@ -45,16 +45,59 @@ def port_for(device, kind):
     return max(ports, key=lambda p: p.get("priority", 0), default=None)
 
 
+def available_microphones(devices):
+    return [d for d in devices
+            if not d["name"].endswith(".monitor")
+            and not d["name"].startswith("karaoke.")
+            and d.get("properties", {}).get("device.class") != "monitor"
+            and (not d.get("ports") or any(p.get("availability") != "not available" for p in d["ports"]))]
+
+
+def microphone_label(device):
+    props = device.get("properties", {})
+    bus = props.get("device.bus", "")
+    if bus in ("pci", "platform"):
+        ports = [p for p in device.get("ports", []) if p.get("availability") != "not available"]
+        label = max(ports, key=lambda p: p.get("priority", 0), default={}).get("description", device.get("description", device["name"]))
+        return label + " (built-in / wired)"
+    label = device.get("description", device["name"])
+    if bus == "usb":
+        label += " (USB)"
+    elif device["name"].startswith("bluez_input."):
+        label += " (Bluetooth)"
+    return label
+
+
+def pick_microphone(devices):
+    candidates = available_microphones(devices)
+    if not candidates:
+        raise RuntimeError("No microphone is available. Connect a microphone and run karaoke mic again.")
+    if not sys.stdin.isatty():
+        raise RuntimeError("Open karaoke mic in a terminal to choose a microphone, or use --source with a name from karaoke devices --list.")
+    rows = [d["name"] + "\t" + microphone_label(d).replace("\n", " ").replace("\t", " ") for d in candidates]
+    result = subprocess.run([
+        "fzf", "--no-multi", "--height=40%", "--layout=reverse", "--border",
+        "--delimiter=\t", "--with-nth=2..", "--prompt=Microphone > ",
+        "--header=Type to filter | Enter: start with this mic | Esc: cancel"],
+        input="\n".join(rows) + "\n", stdout=subprocess.PIPE, text=True)
+    if result.returncode in (1, 130):
+        print("Microphone selection cancelled.")
+        return None
+    selected = result.stdout.split("\t", 1)[0]
+    if result.returncode or selected not in {d["name"] for d in candidates}:
+        raise RuntimeError("The microphone picker failed. Use karaoke devices --list and --source NAME.")
+    return selected
+
+
 def select_device(devices, kind, explicit=None):
     if explicit:
-        eligible = [d for d in devices if not d["name"].endswith(".monitor")
-                    and d.get("properties", {}).get("device.class") != "monitor"]
+        eligible = available_microphones(devices) if kind == "source" else devices
         matches = [d for d in eligible if d["name"] == explicit]
         if not matches:
             matches = [d for d in eligible if explicit.casefold() in
                        (d["name"] + " " + d.get("description", "")).casefold()]
         if len(matches) != 1:
-            raise RuntimeError(f"Device selection failed: {explicit!r} matched {len(matches)} devices. Use an exact name from karaoke devices.")
+            raise RuntimeError(f"Device selection failed: {explicit!r} matched {len(matches)} available devices. Run karaoke mic to choose a microphone, or karaoke devices --list for names.")
         return matches[0], port_for(matches[0], kind)
     candidates = []
     for device in devices:
@@ -346,18 +389,21 @@ class CommandParser(argparse.ArgumentParser):
 def main():
     parser = CommandParser(prog="karaoke", description="Monitor the microphone through speakers with saved EQ and echo-reference settings.",
                            epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, radio, tuned.")
-    parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "devices", "_run"],
-                        metavar="{on,off,status,volume,eq,devices}")
+    parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "mic", "devices", "_run"],
+                        metavar="{on,off,status,volume,eq,mic,devices}")
     parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, radio, tuned.")
     parser.add_argument("--volume", type=percent, help="Initial monitor volume (default: last used, initially 35%%).")
     parser.add_argument("--latency", type=int, choices=range(10, 101), metavar="10..100",
                         help="Requested loopback latency in milliseconds (default: last used, initially 10).")
-    parser.add_argument("--source", help="Override the microphone node name.")
-    parser.add_argument("--sink", help="Override the speaker node name.")
+    parser.add_argument("--source", nargs="?", const="", help="Microphone name or unique description; omit the value to open the picker.")
+    parser.add_argument("--sink", help="Speaker name or unique description.")
+    parser.add_argument("--list", action="store_true", help="List available microphone names without opening the picker (with devices).")
     parser.add_argument("--eq", choices=("flat", *EQ_PRESETS), help="Voice EQ (default: last used, initially tuned).")
     parser.add_argument("--aec", choices=("standard", "mobile", "gentle"), help="Echo canceller (default: last used, initially standard).")
     parser.add_argument("--reference", choices=("full", "silent"), help="Echo reference: full speaker mix, or silent (default; no speaker echo cancellation). Saved across restarts.")
     args = parser.parse_args()
+    if args.list and args.command != "devices":
+        parser.error("Use karaoke devices --list.")
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
     if args.command == "eq" and args.level not in ("flat", *EQ_PRESETS):
@@ -370,9 +416,28 @@ def main():
     if args.command == "_run":
         worker(args)
         return
+    # Choose before taking the control lock or stopping a running session.
+    # Escape leaves playback and saved settings untouched.
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    wants_picker = args.command == "mic" or args.source == "" or (args.command == "devices" and interactive and not args.list)
+    if args.command == "on" and args.source is None and interactive:
+        saved_source = load_settings().get("source")
+        if saved_source is None or saved_source not in {d["name"] for d in available_microphones(items("sources"))}:
+            if saved_source:
+                print("The saved microphone is disconnected. Choose another microphone.")
+            wants_picker = True
+    if wants_picker:
+        args.source = pick_microphone(items("sources"))
+        if args.source is None:
+            return
+        args.command = "on"
+    if args.command == "on" and args.source:
+        select_device(items("sources"), "source", args.source)
+    if args.command == "on" and args.sink:
+        select_device(items("sinks"), "sink", args.sink)
     with (runtime_dir() / "control.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "eq" or (args.command == "on" and any(getattr(args, key) is not None for key in ("eq", "aec", "reference"))):
+        if args.command == "eq" or (args.command == "on" and any(getattr(args, key) is not None for key in ("eq", "aec", "reference", "source", "sink"))):
             if args.command == "eq":
                 args.eq = args.level
             stream = monitor_input()
@@ -381,13 +446,9 @@ def main():
             run("systemctl", "--user", "stop", UNIT, check=False)
             args.command = "on"
         if args.command == "devices":
-            for card in items("cards"):
-                print(f'Card: {card["name"]} (active: {card["active_profile"]})')
-                for name, profile in card["profiles"].items():
-                    print(f'  Profile: {name} (available: {profile["available"]})')
-            for kind in ("sinks", "sources"):
-                for device in items(kind):
-                    print(f'{kind}: {device["name"]}\n  {device["description"]}')
+            for device in available_microphones(items("sources")):
+                print(f'{microphone_label(device)}\n  {device["name"]}')
+            print("Use karaoke mic to pick, or --source with an exact name or unique description.")
         elif args.command == "off":
             run("systemctl", "--user", "stop", UNIT, check=False)
             if run("systemctl", "--user", "is-active", UNIT, check=False) in ("active", "deactivating"):

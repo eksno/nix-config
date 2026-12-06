@@ -6,6 +6,7 @@ import tempfile
 import io
 from contextlib import redirect_stderr
 from unittest.mock import patch
+from types import SimpleNamespace
 import sys
 sys.path.insert(0, str(Path(__file__).parents[1] / "system/lib/karaoke"))
 
@@ -86,6 +87,31 @@ class SettingsTests(unittest.TestCase):
             karaoke.save_settings({"volume": "bad"})
             with self.assertRaisesRegex(RuntimeError, "Remove the file to reset"):
                 karaoke.load_settings()
+
+
+class PickerTests(unittest.TestCase):
+    def test_picker_hides_monitors_own_source_and_unplugged_inputs(self):
+        mic = device("mic", "Digital Microphone")
+        usb = {"name": "usb", "description": "USB microphone", "ports": []}
+        devices = [mic, usb, device("headset", "Headset", available="not available"),
+                   device("speakers.monitor", "Speaker monitor"),
+                   device("karaoke.microphone", "Processed microphone")]
+        self.assertEqual(karaoke.available_microphones(devices), [mic, usb])
+
+    def test_picker_returns_device_name_from_friendly_row(self):
+        mic = device("alsa_input.long-name", "Digital Microphone")
+        result = SimpleNamespace(returncode=0, stdout="alsa_input.long-name\tDigital Microphone (built-in / wired)\n")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(karaoke.subprocess, "run", return_value=result):
+            self.assertEqual(karaoke.pick_microphone([mic]), mic["name"])
+
+    def test_cancelling_picker_does_not_take_lock_or_change_session(self):
+        result = SimpleNamespace(returncode=130, stdout="")
+        with patch.object(sys, "argv", ["karaoke", "mic"]), patch.object(sys.stdin, "isatty", return_value=True), \
+             patch.object(karaoke, "items", return_value=[device("mic", "Digital Microphone")]), \
+             patch.object(karaoke.subprocess, "run", return_value=result), \
+             patch.object(karaoke, "runtime_dir", side_effect=AssertionError("Picker cancellation touched session state")), \
+             patch.object(karaoke, "run", side_effect=AssertionError("Picker cancellation ran an audio command")):
+            karaoke.main()
 
 
 if __name__ == "__main__":

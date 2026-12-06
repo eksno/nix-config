@@ -17,11 +17,26 @@ karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setu
 karaoke status            # Show service state, devices, and monitor volume.
 karaoke off
 karaoke on --latency 20   # Try a larger buffer if audio crackles.
-karaoke devices           # List node names for explicit device selection.
+karaoke mic               # Pick a microphone with readable names.
+karaoke devices           # Open the microphone picker in a terminal.
+karaoke devices --list    # List valid microphone names without a picker.
+karaoke --source          # Another way to open the microphone picker.
 karaoke on --source NODE_NAME --sink NODE_NAME
 ```
 
-On first use, the command selects an available internal ALSA speaker port and microphone port.
+In a terminal, first use opens the microphone picker. A disconnected saved mic
+also opens the picker. It shows available microphones, including USB and Bluetooth,
+and hides speaker monitors, karaoke's own source, and unplugged input ports.
+Type to search, use the arrow keys, and press Enter to start with that mic.
+Escape leaves playback and saved settings unchanged. `karaoke mic` switches an
+active session after selection and remembers the chosen microphone.
+
+`--source` accepts an exact node name or a unique fragment of its description,
+for example `karaoke --source "Digital Microphone"` or `karaoke --source C920`.
+`karaoke devices --list` shows the available descriptions and exact names.
+
+Without interactive selection, first use selects an available internal ALSA
+speaker port and microphone port.
 It prefers digital or internal microphones and excludes unavailable headset ports,
 HDMI outputs, USB devices, Bluetooth devices, and sink monitors from automatic selection.
 It unmutes the selected devices but preserves their hardware gain.
@@ -30,7 +45,8 @@ The monitor starts at zero gain before the command sets its requested volume.
 Settings are saved in `$XDG_STATE_HOME/karaoke/settings.json`, normally
 `~/.local/state/karaoke/settings.json`. Monitor volume changes in pulsemixer are
 saved on the next one-second status check. Explicit options override saved values.
-If a saved device is disconnected, startup fails instead of choosing another mic.
+If a saved mic is disconnected, interactive startup asks the operator to choose;
+noninteractive startup fails instead of silently choosing a different mic.
 Hardware capture gain and speaker volume remain under the desktop audio controls.
 
 Existing PulseAudio playback streams move to the laptop speakers.
