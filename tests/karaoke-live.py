@@ -48,7 +48,7 @@ try:
     assert len(initial_ids) == 5, initial_ids
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
-    for preset in ("vocal", "radio", "flat"):
+    for preset in ("vocal", "radio", "tuned", "flat"):
         print(run(command, "--eq" if preset == "vocal" else "eq", preset))
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["eq"] == preset
@@ -58,6 +58,22 @@ try:
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["aec"] == mode
         assert len(nodes()) == 5
+    print(run(command, "--reference", "silent"))
+    for restarting in (False, True):
+        if restarting:
+            print(run(command, "off"))
+            assert not nodes(), "Silent reference remained after shutdown."
+            print(run(command))
+        state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+        assert state["reference"] == "silent"
+        assert len(nodes()) == 6
+        graph = json.loads(run("pw-dump"))
+        ids = {o["info"]["props"].get("node.name"): o["id"] for o in graph if o["type"].endswith(":Node")}
+        references = [o["info"]["output-node-id"] for o in graph if o["type"].endswith(":Link")
+                      and o["info"].get("input-node-id") == ids["karaoke.reference"]]
+        assert references == [ids["karaoke.silence"], ids["karaoke.silence"]], references
+    print(run(command, "--reference", "full"))
+    assert len(nodes()) == 5
     print(run(command, "volume", "0"))
     stream = next(s for s in devices("sink-inputs")
                   if s.get("properties", {}).get("node.name") == "karaoke.monitor")

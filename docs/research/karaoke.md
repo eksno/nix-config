@@ -10,6 +10,7 @@ karaoke volume 50         # Change only the microphone monitor volume.
 karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
 karaoke eq radio          # Narrow old-radio tone.
 karaoke eq flat           # Remove the voice EQ.
+karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setup.
 karaoke status            # Show service state, devices, and monitor volume.
 karaoke off
 karaoke on --latency 20   # Try a larger buffer if audio crackles.
@@ -116,6 +117,24 @@ The installed WebRTC audio-processing 2.1 library contains the mobile canceller,
 and a silent graph test confirmed it produces audio at the current graph rate.
 The mode is exposed by the [PipeWire WebRTC adapter](https://raw.githubusercontent.com/PipeWire/pipewire/1.6.11/spa/plugins/aec/aec-webrtc.cpp).
 
+### Saved C920 monitoring setup
+
+The operator reported clean playback when the echo reference was replaced with
+silence. The same held note had deep cuts when its amplified copy was included
+in the reference, even at 100% speaker volume. The comparison is preserved as
+`karaoke --reference silent --eq tuned`. Plain `karaoke` reuses this selection.
+
+The `tuned` preset reproduces the tested 100 Hz high-pass, 564 Hz / -12 dB / Q 10
+middle band, and 6.5 kHz low-pass. Unlike live filter edits, this survives a restart.
+A private null sink supplies the silent reference and is removed on shutdown.
+The physical speakers remain the normal output for music and monitored voice.
+
+A silent reference does not cancel sound returning from the speakers. The
+microphone processing path stays in place to preserve the tested setup, but it
+receives no speaker signal to subtract. Super+Escape remains the manual stop.
+`karaoke --reference full` restores the full speaker reference for comparison.
+The saved settings do not force hardware mic gain or speaker volume.
+
 ### Gentle standard cancellation experiment
 
 `karaoke --aec gentle` keeps AEC3 and enables only
@@ -136,7 +155,7 @@ Super+Escape. It is not the preferred alternative for this setup.
 
 A manual 564 Hz, -12 dB, Q 10 EQ cut removed the idle ringing in one comparison,
 but the held note still had deep cuts after standard cancellation. That manual
-EQ adjustment is temporary and is lost on restart unless reapplied.
+EQ adjustment was subsequently saved as the `tuned` preset.
 
 ## Voice EQ
 
