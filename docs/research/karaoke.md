@@ -1,11 +1,11 @@
 # Laptop karaoke
 
-Run `karaoke` to hear the laptop microphone through the laptop speakers.
+Run `karaoke` to reuse the last microphone, speakers, monitor volume, and latency.
 Run `karaoke off` to stop monitoring and restore the previous audio routes.
 The command uses a temporary user service. It does not start at login.
 
 ```sh
-karaoke                   # Start with 35% monitor volume.
+karaoke                   # Resume the last setup (first use: laptop mic, 35%).
 karaoke volume 50         # Change only the microphone monitor volume.
 karaoke status            # Show service state, devices, and monitor volume.
 karaoke off
@@ -14,11 +14,17 @@ karaoke devices           # List node names for explicit device selection.
 karaoke on --source NODE_NAME --sink NODE_NAME
 ```
 
-The command selects an available internal ALSA speaker port and microphone port.
+On first use, the command selects an available internal ALSA speaker port and microphone port.
 It prefers digital or internal microphones and excludes unavailable headset ports,
 HDMI outputs, USB devices, Bluetooth devices, and sink monitors from automatic selection.
 It unmutes the selected devices but preserves their hardware gain.
 The monitor starts at zero gain before the command sets its requested volume.
+
+Settings are saved in `$XDG_STATE_HOME/karaoke/settings.json`, normally
+`~/.local/state/karaoke/settings.json`. Monitor volume changes in pulsemixer are
+saved on the next one-second status check. Explicit options override saved values.
+If a saved device is disconnected, startup fails instead of choosing another mic.
+Hardware capture gain and speaker volume remain under the desktop audio controls.
 
 Existing PulseAudio playback streams move to the laptop speakers.
 New applications use the speakers as the default output.

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 
 command = str(Path(sys.argv[1]).resolve())
 
@@ -39,6 +40,8 @@ def snapshot():
 
 assert not nodes(), "Stop the existing karaoke session before this test."
 baseline = snapshot()
+settings_directory = tempfile.TemporaryDirectory()
+os.environ["XDG_STATE_HOME"] = settings_directory.name
 try:
     print(run(command, "on", "--volume", "0"))
     initial_ids = {n["id"] for n in nodes()}
@@ -49,9 +52,25 @@ try:
     stream = next(s for s in devices("sink-inputs")
                   if s.get("properties", {}).get("node.name") == "karaoke.monitor")
     assert all(v["value"] == 0 for v in stream["volume"].values())
+    # Simulate a mixer adjustment and confirm it survives a bare restart.
+    run("pactl", "set-sink-input-mute", str(stream["index"]), "1")
+    run("pactl", "set-sink-input-volume", str(stream["index"]), "1%")
+    time.sleep(1.3)
+    saved = json.loads((Path(settings_directory.name) / "karaoke/settings.json").read_text())
+    assert saved["volume"] == 1, saved
     print(run(command, "off"))
     assert not nodes(), "Nodes remained after shutdown."
     assert snapshot() == baseline, "Audio settings changed after shutdown."
+    # Resume saved devices without flags, at zero volume for this silent test.
+    saved["volume"] = 0
+    (Path(settings_directory.name) / "karaoke/settings.json").write_text(json.dumps(saved))
+    print(run(command))
+    current = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+    assert current["source"] == saved["source"] and current["sink"] == saved["sink"]
+    stream = next(s for s in devices("sink-inputs") if s.get("properties", {}).get("node.name") == "karaoke.monitor")
+    assert all(v["value"] == 0 for v in stream["volume"].values())
+    print(run(command, "off"))
+    assert snapshot() == baseline
     # Fail before activation when the caller selects a device that does not exist.
     result = subprocess.run([command, "on", "--source", "karaoke.nonexistent"], capture_output=True)
     assert result.returncode != 0
@@ -73,3 +92,4 @@ try:
     print("PASS: duplicate starts, volume, shutdown, invalid device, and AEC failure cleanup")
 finally:
     run(command, "off", check=False)
+    settings_directory.cleanup()

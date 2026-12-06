@@ -2,6 +2,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
+from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).parents[1] / "system/lib/karaoke"))
 
@@ -56,6 +58,21 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(config["capture.props"]["target.object"], "internal-mic")
         self.assertFalse(config["aec.args"]["webrtc.gain_control"])
         self.assertFalse(config["aec.args"]["webrtc.noise_suppression"])
+
+
+class SettingsTests(unittest.TestCase):
+    def test_settings_survive_runtime_session_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(karaoke.os.environ, {"XDG_STATE_HOME": directory}):
+            self.assertEqual(karaoke.load_settings(), {})
+            expected = {"source": "C920", "sink": "speakers", "volume": 60, "latency": 10}
+            karaoke.save_settings(expected)
+            self.assertEqual(karaoke.load_settings(), expected)
+
+    def test_invalid_saved_settings_have_a_recovery_message(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(karaoke.os.environ, {"XDG_STATE_HOME": directory}):
+            karaoke.save_settings({"volume": "bad"})
+            with self.assertRaisesRegex(RuntimeError, "Remove the file to reset"):
+                karaoke.load_settings()
 
 
 if __name__ == "__main__":

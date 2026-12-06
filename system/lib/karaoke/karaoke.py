@@ -101,6 +101,35 @@ def monitor_input():
                  if s.get("properties", {}).get("node.name") == MONITOR), None)
 
 
+def settings_path():
+    root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+    return root / "karaoke/settings.json"
+
+
+def load_settings():
+    path = settings_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+        assert isinstance(data, dict)
+        for key in ("source", "sink"):
+            assert isinstance(data[key], str) and data[key]
+        assert type(data["volume"]) is int and 0 <= data["volume"] <= 1000
+        assert type(data["latency"]) is int and 10 <= data["latency"] <= 100
+        return data
+    except (ValueError, KeyError, AssertionError, TypeError) as error:
+        raise RuntimeError(f"Invalid saved karaoke settings: {path}. Remove the file to reset defaults.") from error
+
+
+def save_settings(data):
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data))
+    temporary.replace(path)
+
+
 def set_volume(value):
     stream = monitor_input()
     if stream is None:
@@ -202,6 +231,9 @@ def worker(args):
         data = {"sink": sink["name"], "source": source["name"], "latency_ms_requested": args.latency}
         temporary = state.with_suffix(".tmp")
         temporary.write_text(json.dumps(data))
+        saved = {"source": source["name"], "sink": sink["name"],
+                 "volume": args.volume, "latency": args.latency}
+        save_settings(saved)
         temporary.replace(state)
         print("Karaoke is on. Run karaoke off to stop.", flush=True)
         while not stopped:
@@ -209,9 +241,14 @@ def worker(args):
             if any(p.poll() is not None for p in children):
                 raise RuntimeError("An audio process stopped. Run karaoke status for details.")
             live_sources = {s["name"] for s in items("sources")}
+            stream = monitor_input()
             if (not any(s["name"] == sink["name"] for s in items("sinks"))
-                    or not {source["name"], SOURCE}.issubset(live_sources) or not monitor_input()):
+                    or not {source["name"], SOURCE}.issubset(live_sources) or not stream):
                 raise RuntimeError("A karaoke device disconnected. Connect the device, then run karaoke on.")
+            volume = round(max(v["value"] for v in stream["volume"].values()) * 100 / 65536)
+            if volume != saved["volume"]:
+                saved["volume"] = volume
+                save_settings(saved)
     except KeyboardInterrupt:
         pass
     finally:
@@ -249,9 +286,9 @@ def main():
     parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "devices", "_run"],
                         metavar="{on,off,status,volume,devices}")
     parser.add_argument("level", nargs="?", type=percent, help="Monitor volume for the volume command (0–200).")
-    parser.add_argument("--volume", type=percent, default=35, help="Initial monitor volume (default: 35%%).")
-    parser.add_argument("--latency", type=int, choices=range(10, 101), metavar="10..100", default=10,
-                        help="Requested loopback latency in milliseconds (default: 10).")
+    parser.add_argument("--volume", type=percent, help="Initial monitor volume (default: last used, initially 35%%).")
+    parser.add_argument("--latency", type=int, choices=range(10, 101), metavar="10..100",
+                        help="Requested loopback latency in milliseconds (default: last used, initially 10).")
     parser.add_argument("--source", help="Override the microphone node name.")
     parser.add_argument("--sink", help="Override the speaker node name.")
     args = parser.parse_args()
@@ -292,6 +329,10 @@ def main():
             if run("systemctl", "--user", "is-active", UNIT, check=False) == "active":
                 print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
                 return
+            saved = load_settings()
+            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10)):
+                if getattr(args, key) is None:
+                    setattr(args, key, saved.get(key, default))
             # Fail before starting the service if device selection is impossible.
             selected_sink, _ = select_device(items("sinks"), "sink", args.sink)
             selected_source, _ = select_device(items("sources"), "source", args.source)
@@ -306,7 +347,8 @@ def main():
                     command += ["--" + option, getattr(args, option)]
             run("systemd-run", "--user", "--collect", "--unit", UNIT,
                 "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
-                "--setenv=PATH=" + os.environ["PATH"], *command)
+                "--setenv=PATH=" + os.environ["PATH"],
+                "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
             try:
                 wait_for(lambda: (runtime_dir() / "state.json").exists(), [])
             except RuntimeError:
