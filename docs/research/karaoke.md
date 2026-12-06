@@ -3,6 +3,9 @@
 Run `karaoke` to reuse the last microphone, speakers, monitor volume, latency, and EQ.
 Run `karaoke off` to stop monitoring and restore the previous audio routes.
 The command uses a temporary user service. It does not start at login.
+Fresh settings default to the tested `tuned` EQ and `silent` echo reference.
+Saved selections override those defaults. Silent reference avoids the vocal
+cancellation found in testing; it does not cancel sound returning from speakers.
 
 ```sh
 karaoke                   # Resume the last setup (first use: laptop mic, 35%).

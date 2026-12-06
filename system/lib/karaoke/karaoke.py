@@ -143,9 +143,9 @@ def load_settings():
             assert isinstance(data[key], str) and data[key]
         assert type(data["volume"]) is int and 0 <= data["volume"] <= 1000
         assert type(data["latency"]) is int and 10 <= data["latency"] <= 100
-        assert data.get("eq", "flat") in ("flat", *EQ_PRESETS)
+        assert data.get("eq", "tuned") in ("flat", *EQ_PRESETS)
         assert data.get("aec", "standard") in ("standard", "mobile", "gentle")
-        assert data.get("reference", "full") in ("full", "silent")
+        assert data.get("reference", "silent") in ("full", "silent")
         return data
     except (ValueError, KeyError, AssertionError, TypeError) as error:
         raise RuntimeError(f"Invalid saved karaoke settings: {path}. Remove the file to reset defaults.") from error
@@ -344,7 +344,7 @@ class CommandParser(argparse.ArgumentParser):
 
 
 def main():
-    parser = CommandParser(prog="karaoke", description="Monitor the laptop microphone through its speakers with WebRTC echo cancellation.",
+    parser = CommandParser(prog="karaoke", description="Monitor the microphone through speakers with saved EQ and echo-reference settings.",
                            epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, radio, tuned.")
     parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "devices", "_run"],
                         metavar="{on,off,status,volume,eq,devices}")
@@ -354,9 +354,9 @@ def main():
                         help="Requested loopback latency in milliseconds (default: last used, initially 10).")
     parser.add_argument("--source", help="Override the microphone node name.")
     parser.add_argument("--sink", help="Override the speaker node name.")
-    parser.add_argument("--eq", choices=("flat", *EQ_PRESETS), help="Voice EQ (default: last used, initially flat).")
+    parser.add_argument("--eq", choices=("flat", *EQ_PRESETS), help="Voice EQ (default: last used, initially tuned).")
     parser.add_argument("--aec", choices=("standard", "mobile", "gentle"), help="Echo canceller (default: last used, initially standard).")
-    parser.add_argument("--reference", choices=("full", "silent"), help="Echo reference: full speaker mix, or silent (no speaker echo cancellation). Saved across restarts.")
+    parser.add_argument("--reference", choices=("full", "silent"), help="Echo reference: full speaker mix, or silent (default; no speaker echo cancellation). Saved across restarts.")
     args = parser.parse_args()
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
@@ -411,7 +411,7 @@ def main():
                 print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
                 return
             saved = load_settings()
-            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "flat"), ("aec", "standard"), ("reference", "full")):
+            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "tuned"), ("aec", "standard"), ("reference", "silent")):
                 if getattr(args, key) is None:
                     setattr(args, key, saved.get(key, default))
             # Fail before starting the service if device selection is impossible.

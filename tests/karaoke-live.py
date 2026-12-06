@@ -45,9 +45,12 @@ os.environ["XDG_STATE_HOME"] = settings_directory.name
 try:
     print(run(command, "on", "--volume", "0"))
     initial_ids = {n["id"] for n in nodes()}
-    assert len(initial_ids) == 5, initial_ids
+    assert len(initial_ids) == 6, initial_ids
+    initial = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+    assert initial["eq"] == "tuned" and initial["reference"] == "silent", initial
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
+    print(run(command, "--reference", "full"))
     for preset in ("vocal", "radio", "tuned", "flat"):
         print(run(command, "--eq" if preset == "vocal" else "eq", preset))
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
