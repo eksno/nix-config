@@ -96,24 +96,21 @@ The command does not change card profiles or restart WirePlumber.
 If no internal devices appear, first resolve the host's audio profile problem.
 See `memory/verse-audio-profile-off-recurring.md`.
 
-## Feedback protection
+## Manual stop
 
-The voice monitor now passes through four native PipeWire peaking filters.
-Each filter starts with zero gain change. A separate detector observes the
-echo-cancelled microphone at 16 kHz. The detector applies a narrow 18 dB cut
-when it identifies a growing, concentrated tone between 650 Hz and 7.5 kHz.
-It stops monitoring if a loud tone persists, a filtered tone continues to grow,
-four filter slots are exhausted, or the detector fails.
+Press **Super+Escape** to stop karaoke, or run
+`systemctl --user stop karaoke.service`. The shortcut runs on key press and also
+works while the screen is locked. It stops the monitor before removing its echo
+reference. Echo cancellation remains enabled.
 
-The detector uses a 64 ms analysis window with 20 ms updates. This analysis
-runs outside the audible path. The filters process audio in PipeWire.
-A stop latches: the command does not automatically resume monitoring.
-Use `karaoke status` to inspect detected frequencies and the stop reason.
+The automatic tone detector and notch filters were removed after a held high note
+around 656 Hz caused a false shutdown. The monitor now uses a direct PipeWire
+loopback from the echo-cancelled microphone. There is no automatic feedback cutoff.
 
-This is a heuristic, not a guarantee against feedback. Low-frequency or complex
-feedback can escape detection. Whistling or sustained high notes can cause false
-triggers. The software does not measure sound pressure at your ears.
-The volume sliders remain under operator control.
+Live tests found that loud singing overloaded the C920 input at 44 dB and 34 dB
+capture gain. Reducing it to 24 dB improved the sound. This is the current device
+setting, not a gain forced by the command. Speaker and monitor sliders remain
+under operator control.
 
 For the C920, use `karaoke on --source C920 --volume 60`.
 Device selectors accept an exact node name or a unique name/description fragment.
@@ -171,10 +168,7 @@ No alternative project was installed during this research. The current live
 configuration and operator-selected volumes were left unchanged.
 
 
-Feedback protection validation used generated signals and virtual PipeWire devices.
-The native filter reduced a 2400 Hz tone by 18.00 dB and changed a 1000 Hz tone
-by -0.08 dB. A loud ringing test caused the actual guard to mute a virtual
-monitor and exit with a latched stop. No test signal reached physical speakers.
-Synthetic tests covered noise, harmonic vowels, short attacks, growing tones,
-persistent ringing, and invalid samples. These tests do not prove performance
-with every voice, room, or feedback condition.
+The previous detector was tested with synthetic tones and virtual PipeWire
+devices, but it still stopped a real held high note. Those detector-specific
+tests were removed with the detector. Device-selection and silent lifecycle
+tests remain. Live listening is needed to assess each room and microphone setup.

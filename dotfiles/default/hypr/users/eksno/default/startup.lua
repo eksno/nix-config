@@ -4,6 +4,9 @@ local mainMod = "SUPER"
 -- Toggle waybar
 hl.bind(mainMod .. " + b", hl.dsp.exec_cmd("pkill -SIGUSR1 waybar || waybar &"))
 
+-- Stop karaoke on key press, including while the screen is locked.
+hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd("systemctl --user stop karaoke.service"), { locked = true })
+
 hl.on("hyprland.start", function()
   -- System
   hl.exec_cmd("waybar")

@@ -10,8 +10,6 @@ import subprocess
 import sys
 import time
 
-from feedback import filter_config
-
 UNIT = "karaoke.service"
 SOURCE = "karaoke.microphone"
 MONITOR = "karaoke.monitor"
@@ -191,26 +189,15 @@ def worker(args):
                                           "libpipewire-module-echo-cancel", config],
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
         wait_for(lambda: any(s["name"] == SOURCE for s in items("sources")), children)
-        monitor_process = subprocess.Popen([
-            "pw-cli", "-m", "load-module", "libpipewire-module-filter-chain",
-            json.dumps(filter_config(SOURCE, sink["name"], args.latency))],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        children.append(monitor_process)
-        stream = wait_for(monitor_input, children)
-        def filter_node():
-            objects = json.loads(run("pw-dump"))
-            return next((n["id"] for n in objects if n["type"].endswith(":Node")
-                         and n.get("info", {}).get("props", {}).get("node.name") == "karaoke.filters"), None)
-        filter_id = wait_for(filter_node, children)
-        guard_state = runtime_dir() / "feedback.json"
-        guard_state.unlink(missing_ok=True)
-        guard_process = subprocess.Popen([
-            sys.executable, str(Path(__file__).with_name("feedback.py")), "--source", SOURCE,
-            "--monitor", str(stream["index"]), "--filter", str(filter_id), "--state", str(guard_state),
-            "--monitor-pid", str(monitor_process.pid)])
-        # Stop the audible monitor first, then its detector, then echo cancellation.
-        children.insert(-1, guard_process)
-        wait_for(lambda: guard_state.exists(), children)
+        pinned = {"node.dont-reconnect": True, "node.dont-fallback": True}
+        children.append(subprocess.Popen([
+            "pw-loopback", "--capture", SOURCE, "--playback", sink["name"],
+            "--channels", "1", "--channel-map", "MONO", "--latency", str(args.latency),
+            "--capture-props", json.dumps({**pinned, "node.name": "karaoke.loopback"}),
+            "--playback-props", json.dumps({**pinned, "node.name": MONITOR,
+                "node.description": "Karaoke monitor", "state.restore-props": False, "volume": 0.0})],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
+        wait_for(monitor_input, children)
         set_volume(args.volume)
         data = {"sink": sink["name"], "source": source["name"], "latency_ms_requested": args.latency}
         temporary = state.with_suffix(".tmp")
@@ -220,7 +207,7 @@ def worker(args):
         while not stopped:
             time.sleep(1)
             if any(p.poll() is not None for p in children):
-                raise RuntimeError("Monitoring stopped. Run karaoke status to inspect the feedback protection, then karaoke on to start again.")
+                raise RuntimeError("An audio process stopped. Run karaoke status for details.")
             live_sources = {s["name"] for s in items("sources")}
             if (not any(s["name"] == sink["name"] for s in items("sinks"))
                     or not {source["name"], SOURCE}.issubset(live_sources) or not monitor_input()):
@@ -247,12 +234,6 @@ def worker(args):
                         pulse(command, target, old)
             except (RuntimeError, StopIteration, subprocess.TimeoutExpired) as error:
                 print(f"Could not restore {command}: {error}", file=sys.stderr)
-        feedback_state = runtime_dir() / "feedback.json"
-        if feedback_state.exists():
-            detail = json.loads(feedback_state.read_text())
-            if detail.get("status") == "watching":
-                detail["status"] = "off"
-                feedback_state.write_text(json.dumps(detail))
         state.unlink(missing_ok=True)
 
 
@@ -299,9 +280,6 @@ def main():
             state = runtime_dir() / "state.json"
             if state.exists():
                 print(state.read_text())
-            feedback = runtime_dir() / "feedback.json"
-            if feedback.exists():
-                print(feedback.read_text())
             stream = monitor_input()
             if stream:
                 print("Monitor volume: " + next(iter(stream["volume"].values()))["value_percent"])

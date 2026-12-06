@@ -42,7 +42,7 @@ baseline = snapshot()
 try:
     print(run(command, "on", "--volume", "0"))
     initial_ids = {n["id"] for n in nodes()}
-    assert len(initial_ids) == 6, initial_ids
+    assert len(initial_ids) == 5, initial_ids
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
     print(run(command, "volume", "0"))
