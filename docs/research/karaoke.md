@@ -118,6 +118,7 @@ The filters use [PipeWire's native biquads](https://docs.pipewire.org/page_modul
 presets briefly restarts the service, preserves the current monitor level, and
 saves the selection for the next start. Echo cancellation remains enabled with
 all three presets. EQ does not repair clipping or guarantee removal of pulsing.
+The flag form, such as `karaoke --eq vocal`, also switches an active session.
 
 ## Manual stop
 

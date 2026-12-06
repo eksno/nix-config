@@ -3,6 +3,8 @@ import importlib.util
 from pathlib import Path
 import unittest
 import tempfile
+import io
+from contextlib import redirect_stderr
 from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).parents[1] / "system/lib/karaoke"))
@@ -61,6 +63,17 @@ class SelectionTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_invalid_preset_reports_specific_error_before_help_hint(self):
+        for arguments in (["eq", "voice"], ["--eq", "voice"]):
+            output = io.StringIO()
+            with patch.object(sys, "argv", ["karaoke", *arguments]), redirect_stderr(output):
+                with self.assertRaises(SystemExit) as error:
+                    karaoke.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertTrue(output.getvalue().startswith("karaoke:"))
+            self.assertIn("vocal", output.getvalue())
+            self.assertNotIn("usage: karaoke", output.getvalue())
+
     def test_settings_survive_runtime_session_cleanup(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(karaoke.os.environ, {"XDG_STATE_HOME": directory}):
             self.assertEqual(karaoke.load_settings(), {})

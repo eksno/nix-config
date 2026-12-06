@@ -311,8 +311,14 @@ def percent(value):
     return number
 
 
+class CommandParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, f"karaoke: {message}\nRun karaoke --help for usage.\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(prog="karaoke", description="Monitor the laptop microphone through its speakers with WebRTC echo cancellation.")
+    parser = CommandParser(prog="karaoke", description="Monitor the laptop microphone through its speakers with WebRTC echo cancellation.",
+                           epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, radio.")
     parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "devices", "_run"],
                         metavar="{on,off,status,volume,eq,devices}")
     parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, radio.")
@@ -337,10 +343,11 @@ def main():
         return
     with (runtime_dir() / "control.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "eq":
-            args.eq = args.level
+        if args.command == "eq" or (args.command == "on" and args.eq is not None):
+            if args.command == "eq":
+                args.eq = args.level
             stream = monitor_input()
-            if stream:
+            if stream and args.volume is None:
                 args.volume = round(max(v["value"] for v in stream["volume"].values()) * 100 / 65536)
             run("systemctl", "--user", "stop", UNIT, check=False)
             args.command = "on"
