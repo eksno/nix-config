@@ -11,6 +11,7 @@ cancellation found in testing; it does not cancel sound returning from speakers.
 karaoke                   # Resume the last setup (first use: laptop mic, 35%).
 karaoke volume 50         # Change only the microphone monitor volume.
 karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
+karaoke eq vocal-notch    # Vocal EQ plus a narrow cut at the measured ringing frequency.
 karaoke eq radio          # Narrow old-radio tone.
 karaoke eq flat           # Remove the voice EQ.
 karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setup.
@@ -296,3 +297,22 @@ The offline check uses generated quiet/loud/quiet sine segments and checks that
 quiet audio returns to unity gain, loud audio is reduced, and no sample is boosted.
 The live lifecycle check keeps monitor volume at zero while switching compression,
 changing EQ, restarting, and testing cleanup after a process failure.
+
+
+## Ringing test, 2026-12-10
+
+The manual recording `20261210-162502-manual` contains a lingering narrow tone
+around 542–550 Hz near 30 seconds and 59–60 seconds. The selected preset was
+`vocal`, with silent reference and peak compression. `vocal-notch` keeps that
+vocal EQ and adds one 545 Hz peaking cut at -6 dB, Q 10. This is a listening-test
+preset, not a general calibration for other microphones or rooms. Use
+`karaoke eq vocal` to compare without the added cut. Selecting either preset saves
+it across restarts. Compressor settings are unchanged for this first comparison.
+
+None of the captured tracks reaches digital full scale, which does not establish
+that the microphone or physical speakers were free from distortion. The louder
+half has roughly 39% of raw signal energy in 500–650 Hz, compared with 18% in the
+quieter half. Offline replay through the configured compressor shows effectively
+no gain reduction at its -12 dB threshold. At -18 dB, the same replay reduces the
+loudest moments by up to 2.6 dB and leaves the quieter half unchanged. That
+threshold change is reserved for a separate test after the ringing comparison.

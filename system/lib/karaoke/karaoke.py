@@ -15,6 +15,7 @@ SOURCE = "karaoke.microphone"
 MONITOR = "karaoke.monitor"
 EQ_PRESETS = {"vocal": (100, 300, -3, 6500, .8), "radio": (300, 1200, 2, 3200, .8),
               "tuned": (100, 564, -12, 6500, 10)}
+EQ_PRESETS["vocal-notch"] = EQ_PRESETS["vocal"]
 # Levels from the successful listening test; other hardware keeps its own gain.
 HARDWARE_LEVELS = {
     "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": 30,
@@ -165,6 +166,11 @@ def eq_config(sink, latency, preset, compressor="off"):
     graph = {"nodes": nodes, "inputs": ["rumble:In"], "outputs": ["treble:Out"],
              "links": [{"output": "rumble:Out", "input": "tone:In"},
                        {"output": "tone:Out", "input": "treble:In"}]}
+    if preset == "vocal-notch":
+        nodes.append({"type": "builtin", "name": "ring", "label": "bq_peaking",
+                      "control": {"Freq": 545, "Q": 10, "Gain": -6}})
+        graph["links"][-1:] = [{"output": "tone:Out", "input": "ring:In"},
+                               {"output": "ring:Out", "input": "treble:In"}]
     if preset == "flat":
         graph = {"nodes": [], "inputs": ["compressor:Input"], "outputs": [], "links": []}
     if compressor == "peaks":
@@ -433,10 +439,10 @@ class CommandParser(argparse.ArgumentParser):
 
 def main():
     parser = CommandParser(prog="karaoke", description="Monitor the microphone through speakers with saved EQ and echo-reference settings.",
-                           epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, radio, tuned.")
+                           epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, vocal-notch, radio, tuned.")
     parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "mic", "devices", "_run"],
                         metavar="{on,off,status,volume,eq,mic,devices}")
-    parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, radio, tuned.")
+    parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, vocal-notch, radio, tuned.")
     parser.add_argument("--volume", type=percent, help="Initial monitor volume (default: last used, initially 35%%).")
     parser.add_argument("--latency", type=int, choices=range(10, 101), metavar="10..100",
                         help="Requested loopback latency in milliseconds (default: last used, initially 10).")
@@ -453,7 +459,7 @@ def main():
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
     if args.command == "eq" and args.level not in ("flat", *EQ_PRESETS):
-        parser.error("Choose an EQ preset: flat, vocal, radio, or tuned. Example: karaoke eq vocal.")
+        parser.error("Choose an EQ preset: flat, vocal, vocal-notch, radio, or tuned. Example: karaoke eq vocal.")
     if args.command == "volume" and args.level is not None:
         try:
             args.level = percent(args.level)

@@ -51,7 +51,7 @@ try:
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
     print(run(command, "--reference", "full"))
-    for preset in ("vocal", "radio", "tuned", "flat"):
+    for preset in ("vocal", "vocal-notch", "radio", "tuned", "flat"):
         print(run(command, "--eq" if preset == "vocal" else "eq", preset))
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["eq"] == preset
