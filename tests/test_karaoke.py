@@ -82,6 +82,14 @@ class SettingsTests(unittest.TestCase):
             karaoke.save_settings(expected)
             self.assertEqual(karaoke.load_settings(), expected)
 
+    def test_volume_update_preserves_live_eq_selection(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(karaoke.os.environ, {"XDG_STATE_HOME": directory}):
+            karaoke.save_settings({"source": "C920", "sink": "speakers", "volume": 60, "latency": 10, "eq": "vocal"})
+            karaoke.update_settings({"eq": "megaphone"})
+            karaoke.update_settings({"volume": 70})
+            self.assertEqual(karaoke.load_settings()["eq"], "megaphone")
+            self.assertEqual(karaoke.load_settings()["volume"], 70)
+
     def test_invalid_saved_settings_have_a_recovery_message(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(karaoke.os.environ, {"XDG_STATE_HOME": directory}):
             karaoke.save_settings({"volume": "bad"})
@@ -122,6 +130,14 @@ class HardwareLevelTests(unittest.TestCase):
                                              ("set-source-volume", "missing-mic", ("20000",))])
             self.assertEqual(pulse.call_count, 2)
             pulse.assert_called_with("set-sink-volume", "speaker", "65536")
+
+
+class LiveEqTests(unittest.TestCase):
+    def test_shortcut_does_not_start_karaoke_when_off(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sys, "argv", ["karaoke", "eq", "radio", "--live"]), \
+             patch.object(karaoke, "runtime_dir", return_value=Path(directory)), \
+             patch.object(karaoke, "run", side_effect=AssertionError("Shortcut started audio while off")):
+            karaoke.main()
 
 
 class DebugTests(unittest.TestCase):

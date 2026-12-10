@@ -40,7 +40,7 @@ def snapshot():
 
 assert not nodes(), "Stop the existing karaoke session before this test."
 baseline = snapshot()
-settings_directory = tempfile.TemporaryDirectory()
+settings_directory = tempfile.TemporaryDirectory(dir=Path(__file__).parents[1])
 os.environ["XDG_STATE_HOME"] = settings_directory.name
 try:
     print(run(command, "on", "--volume", "0"))
@@ -51,10 +51,24 @@ try:
     print(run(command, "on"))
     assert {n["id"] for n in nodes()} == initial_ids, "Repeated start created nodes."
     print(run(command, "--reference", "full"))
-    for preset in ("vocal", "vocal-notch", "radio", "tuned", "flat"):
-        print(run(command, "--eq" if preset == "vocal" else "eq", preset))
+    live_ids = {n["id"] for n in nodes()}
+    live_pid = run("systemctl", "--user", "show", "karaoke.service", "--property=MainPID", "--value")
+    live_devices = snapshot()
+    for preset in ("vocal", "vocal-notch", "megaphone", "radio", "tuned", "flat", "vocal-notch"):
+        print(run(command, "--eq", preset) if preset == "vocal" else run(command, "eq", preset, "--live"))
+        assert {n["id"] for n in nodes()} == live_ids, "Live EQ recreated audio nodes."
+        assert run("systemctl", "--user", "show", "karaoke.service", "--property=MainPID", "--value") == live_pid
+        assert snapshot() == live_devices, "Live EQ changed device volumes or routes."
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["eq"] == preset
+        node = next(n for n in nodes() if n["info"]["props"]["node.name"] == "karaoke.eq")
+        controls = {}
+        for prop in node["info"]["params"]["Props"]:
+            params = prop.get("params", [])
+            controls.update(dict(zip(params[::2], params[1::2])))
+        assert controls["rumble:Freq"] == {"radio": 300, "megaphone": 450}.get(preset, 100)
+        assert controls["blend:Gain 2"] == (1 if preset == "flat" else 0)
+        assert controls["ring:Gain"] == (-6 if preset in ("vocal-notch", "radio", "megaphone") else 0)
         assert len(nodes()) == 5
     for compressor in ("peaks", "off", "peaks"):
         print(run(command, "--compressor", compressor))
@@ -93,6 +107,11 @@ try:
     time.sleep(1.3)
     saved = json.loads((Path(settings_directory.name) / "karaoke/settings.json").read_text())
     assert saved["volume"] == 1, saved
+    print(run(command, "eq", "megaphone", "--live"))
+    run("pactl", "set-sink-input-volume", str(stream["index"]), "2%")
+    time.sleep(1.3)
+    saved = json.loads((Path(settings_directory.name) / "karaoke/settings.json").read_text())
+    assert saved["eq"] == "megaphone" and saved["volume"] == 2, saved
     print(run(command, "off"))
     assert not nodes(), "Nodes remained after shutdown."
     assert snapshot() == baseline, "Audio settings changed after shutdown."
@@ -102,6 +121,7 @@ try:
     print(run(command))
     current = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
     assert current["source"] == saved["source"] and current["sink"] == saved["sink"]
+    assert current["eq"] == "megaphone"
     stream = next(s for s in devices("sink-inputs") if s.get("properties", {}).get("node.name") == "karaoke.monitor")
     assert all(v["value"] == 0 for v in stream["volume"].values())
     print(run(command, "off"))
@@ -124,7 +144,9 @@ try:
         time.sleep(0.1)
     assert not nodes(), "The monitor remained after AEC failure."
     assert snapshot() == baseline, "Audio settings changed after AEC failure."
-    print("PASS: duplicate starts, volume, shutdown, invalid device, and AEC failure cleanup")
+    print(run(command, "eq", "radio", "--live"))
+    assert not nodes(), "Shortcut started audio while karaoke was off."
+    print("PASS: live EQ without node replacement, saved EQ/volume, shortcuts while off, and lifecycle cleanup")
 finally:
     run(command, "off", check=False)
     settings_directory.cleanup()

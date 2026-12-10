@@ -14,7 +14,7 @@ UNIT = "karaoke.service"
 SOURCE = "karaoke.microphone"
 MONITOR = "karaoke.monitor"
 EQ_PRESETS = {"vocal": (100, 300, -3, 6500, .8), "radio": (300, 1200, 2, 3200, .8),
-              "tuned": (100, 564, -12, 6500, 10)}
+              "tuned": (100, 564, -12, 6500, 10), "megaphone": (450, 1500, 3, 4500, 1.0)}
 EQ_PRESETS["vocal-notch"] = EQ_PRESETS["vocal"]
 # Levels from the successful listening test; other hardware keeps its own gain.
 HARDWARE_LEVELS = {
@@ -152,34 +152,41 @@ def compressor_controls():
             "Knee radius (dB)": 2, "Makeup gain (dB)": 0}
 
 
-def eq_config(sink, latency, preset, compressor="off"):
-    highpass, middle, gain, lowpass, middle_q = EQ_PRESETS.get(preset, EQ_PRESETS["tuned"])
-    nodes = [
+def eq_nodes(preset):
+    highpass, middle, gain, lowpass, middle_q = EQ_PRESETS["vocal" if preset == "flat" else preset]
+    return [
+        {"type": "builtin", "name": "input", "label": "copy"},
         {"type": "builtin", "name": "rumble", "label": "bq_highpass",
          "control": {"Freq": highpass, "Q": .707, "Gain": 0}},
         {"type": "builtin", "name": "tone", "label": "bq_peaking",
          "control": {"Freq": middle, "Q": middle_q, "Gain": gain}},
+        {"type": "builtin", "name": "ring", "label": "bq_peaking",
+         "control": {"Freq": 545, "Q": 10, "Gain": -6 if preset in ("vocal-notch", "radio", "megaphone") else 0}},
         {"type": "builtin", "name": "treble", "label": "bq_lowpass",
          "control": {"Freq": lowpass, "Q": .707, "Gain": 0}},
+        {"type": "builtin", "name": "blend", "label": "mixer",
+         "control": {"Gain 1": 0 if preset == "flat" else 1,
+                     "Gain 2": 1 if preset == "flat" else 0}},
     ]
-    graph = {"nodes": nodes, "inputs": ["rumble:In"], "outputs": ["treble:Out"],
-             "links": [{"output": "rumble:Out", "input": "tone:In"},
-                       {"output": "tone:Out", "input": "treble:In"}]}
-    if preset == "vocal-notch":
-        nodes.append({"type": "builtin", "name": "ring", "label": "bq_peaking",
-                      "control": {"Freq": 545, "Q": 10, "Gain": -6}})
-        graph["links"][-1:] = [{"output": "tone:Out", "input": "ring:In"},
-                               {"output": "ring:Out", "input": "treble:In"}]
-    if preset == "flat":
-        graph = {"nodes": [], "inputs": ["compressor:Input"], "outputs": [], "links": []}
+
+
+def eq_config(sink, latency, preset, compressor="off"):
+    # Keep one graph for every preset. Flat selects the direct branch; the
+    # other presets select the EQ branch, without reconnecting audio streams.
+    graph = {"nodes": eq_nodes(preset), "inputs": ["input:In"], "outputs": ["blend:Out"],
+             "links": [{"output": "input:Out", "input": "rumble:In"},
+                       {"output": "rumble:Out", "input": "tone:In"},
+                       {"output": "tone:Out", "input": "ring:In"},
+                       {"output": "ring:Out", "input": "treble:In"},
+                       {"output": "treble:Out", "input": "blend:In 1"},
+                       {"output": "input:Out", "input": "blend:In 2"}]}
     if compressor == "peaks":
         library = os.environ.get("KARAOKE_COMPRESSOR_LIB")
         if not library or not Path(library).is_file():
             raise RuntimeError("Compressor plugin is unavailable. Use karaoke --compressor off.")
         graph["nodes"].append({"type": "ladspa", "name": "compressor", "plugin": library,
                                "label": "sc4m", "control": compressor_controls()})
-        if preset != "flat":
-            graph["links"].append({"output": "treble:Out", "input": "compressor:Input"})
+        graph["links"].append({"output": "blend:Out", "input": "compressor:Input"})
         graph["outputs"] = ["compressor:Output"]
     pinned = {"node.dont-reconnect": True, "node.dont-fallback": True}
     return {
@@ -191,6 +198,24 @@ def eq_config(sink, latency, preset, compressor="off"):
                            "node.description": "Karaoke monitor", "state.restore-props": False,
                            "volume": 0.0},
     }
+
+
+def switch_live_eq(preset):
+    state = runtime_dir() / "state.json"
+    if not state.exists() or run("systemctl", "--user", "is-active", UNIT, check=False) != "active":
+        return False
+    data = json.loads(state.read_text())
+    if "eq_node" not in data:
+        return False
+    params = [entry for node in eq_nodes(preset) for key, value in node.get("control", {}).items()
+              for entry in (node["name"] + ":" + key, value)]
+    run("pw-cli", "set-param", data["eq_node"], "Props", json.dumps({"params": params}))
+    update_settings({"eq": preset})
+    data["eq"] = preset
+    temporary = state.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data))
+    temporary.replace(state)
+    return True
 
 
 def monitor_input():
@@ -229,6 +254,18 @@ def save_settings(data):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data))
     temporary.replace(path)
+
+
+def update_settings(changes):
+    # Controller EQ changes and worker mixer-volume updates must merge rather
+    # than overwrite one another with an old copy of the settings.
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (path.parent / "settings.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = load_settings()
+        saved.update(changes)
+        save_settings(saved)
 
 
 def set_volume(value):
@@ -355,22 +392,17 @@ def worker(args):
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          env=echo_environment))
         wait_for(lambda: any(s["name"] == SOURCE for s in items("sources")), children)
-        pinned = {"node.dont-reconnect": True, "node.dont-fallback": True}
-        monitor_command = [
-            "pw-loopback", "--capture", SOURCE, "--playback", sink["name"],
-            "--channels", "1", "--channel-map", "MONO", "--latency", str(args.latency),
-            "--capture-props", json.dumps({**pinned, "node.name": "karaoke.loopback"}),
-            "--playback-props", json.dumps({**pinned, "node.name": MONITOR,
-                "node.description": "Karaoke monitor", "state.restore-props": False, "volume": 0.0})]
-        if args.eq != "flat" or args.compressor != "off":
-            monitor_command = ["pw-cli", "-m", "load-module", "libpipewire-module-filter-chain",
-                               json.dumps(eq_config(sink["name"], args.latency, args.eq, args.compressor))]
+        monitor_command = ["pw-cli", "-m", "load-module", "libpipewire-module-filter-chain",
+                           json.dumps(eq_config(sink["name"], args.latency, args.eq, args.compressor))]
         children.append(subprocess.Popen(monitor_command,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
         wait_for(monitor_input, children)
         set_volume(args.volume)
+        graph = json.loads(run("pw-dump"))
+        eq_node = next(node["id"] for node in graph
+                       if node.get("info", {}).get("props", {}).get("node.name") == "karaoke.eq")
         data = {"sink": sink["name"], "source": source["name"], "latency_ms_requested": args.latency,
-                "eq": args.eq, "aec": args.aec, "reference": args.reference, "compressor": args.compressor}
+                "eq": args.eq, "aec": args.aec, "reference": args.reference, "compressor": args.compressor, "eq_node": eq_node}
         temporary = state.with_suffix(".tmp")
         temporary.write_text(json.dumps(data))
         saved = {"source": source["name"], "sink": sink["name"],
@@ -392,7 +424,7 @@ def worker(args):
             volume = round(max(v["value"] for v in stream["volume"].values()) * 100 / 65536)
             if volume != saved["volume"]:
                 saved["volume"] = volume
-                save_settings(saved)
+                update_settings({"volume": volume})
     except KeyboardInterrupt:
         pass
     finally:
@@ -436,12 +468,92 @@ class CommandParser(argparse.ArgumentParser):
         self.exit(2, f"karaoke: {message}\nRun karaoke --help for usage.\n")
 
 
+def control(args, parser):
+    if args.command == "eq":
+        args.eq = args.level
+    if args.live and not (runtime_dir() / "state.json").exists():
+        print("Karaoke is off.")
+        return
+    if args.command in ("on", "eq") and args.eq is not None and all(
+            getattr(args, key) is None for key in ("aec", "reference", "compressor", "source", "sink", "latency", "volume")):
+        if switch_live_eq(args.eq):
+            print(f"EQ: {args.eq} (live).")
+            return
+    if args.live:
+        raise RuntimeError("Restart karaoke once to enable live EQ shortcuts.")
+    if args.command == "eq" or (args.command == "on" and any(getattr(args, key) is not None for key in ("eq", "aec", "reference", "compressor", "source", "sink"))):
+        if args.command == "eq":
+            args.eq = args.level
+        stream = monitor_input()
+        if stream and args.volume is None:
+            args.volume = round(max(v["value"] for v in stream["volume"].values()) * 100 / 65536)
+        run("systemctl", "--user", "stop", UNIT, check=False)
+        args.command = "on"
+    if args.command == "devices":
+        for device in available_microphones(items("sources")):
+            print(f'{microphone_label(device)}\n  {device["name"]}')
+        print("Use karaoke mic to pick, or --source with an exact name or unique description.")
+    elif args.command == "off":
+        run("systemctl", "--user", "stop", UNIT, check=False)
+        if run("systemctl", "--user", "is-active", UNIT, check=False) in ("active", "deactivating"):
+            raise RuntimeError("Karaoke did not stop. Run systemctl --user status karaoke.")
+        print("Karaoke is off.")
+    elif args.command == "status":
+        print(run("systemctl", "--user", "status", "--no-pager", UNIT, check=False))
+        state = runtime_dir() / "state.json"
+        if state.exists():
+            print(state.read_text())
+        stream = monitor_input()
+        if stream:
+            print("Monitor volume: " + next(iter(stream["volume"].values()))["value_percent"])
+    elif args.command == "volume":
+        if args.level is None:
+            parser.error("Give a volume: karaoke volume 35")
+        set_volume(args.level)
+        print(f"Monitor volume: {args.level}%")
+    else:
+        if run("systemctl", "--user", "is-active", UNIT, check=False) == "active":
+            if not args.debug:
+                print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
+                return
+        else:
+            saved = load_settings()
+            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "tuned"), ("aec", "standard"), ("reference", "silent"), ("compressor", "off")):
+                if getattr(args, key) is None:
+                    setattr(args, key, saved.get(key, default))
+            # Fail before starting the service if device selection is impossible.
+            selected_sink, _ = select_device(items("sinks"), "sink", args.sink)
+            selected_source, _ = select_device(items("sources"), "source", args.source)
+            args.sink = selected_sink["name"]
+            args.source = selected_source["name"]
+            (runtime_dir() / "state.json").unlink(missing_ok=True)
+            run("systemctl", "--user", "reset-failed", UNIT, check=False)
+            command = [sys.executable, str(Path(__file__).resolve()), "_run",
+                       "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq,
+                       "--aec", args.aec, "--reference", args.reference, "--compressor", args.compressor]
+            for option in ("source", "sink"):
+                if getattr(args, option):
+                    command += ["--" + option, getattr(args, option)]
+            run("systemd-run", "--user", "--collect", "--unit", UNIT,
+                "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
+                "--setenv=PATH=" + os.environ["PATH"],
+                "--setenv=KARAOKE_AEC_GENTLE_LIB=" + os.environ.get("KARAOKE_AEC_GENTLE_LIB", ""),
+                "--setenv=KARAOKE_COMPRESSOR_LIB=" + os.environ.get("KARAOKE_COMPRESSOR_LIB", ""),
+                "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
+            try:
+                wait_for(lambda: (runtime_dir() / "state.json").exists(), [])
+            except RuntimeError:
+                run("systemctl", "--user", "stop", UNIT, check=False)
+                raise
+            print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. Reference: {args.reference}. Compressor: {args.compressor}. Stop: karaoke off")
+
+
 def main():
     parser = CommandParser(prog="karaoke", description="Monitor the microphone through speakers with saved EQ and echo-reference settings.",
-                           epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, vocal-notch, radio, tuned.")
+                           epilog="Switch EQ: karaoke eq vocal (or karaoke --eq vocal). Presets: flat, vocal, vocal-notch, megaphone, radio, tuned.")
     parser.add_argument("command", nargs="?", default="on", choices=["on", "off", "status", "volume", "eq", "mic", "devices", "_run"],
                         metavar="{on,off,status,volume,eq,mic,devices}")
-    parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, vocal-notch, radio, tuned.")
+    parser.add_argument("level", nargs="?", help="Monitor volume (0–200), or EQ preset: flat, vocal, vocal-notch, megaphone, radio, tuned.")
     parser.add_argument("--volume", type=percent, help="Initial monitor volume (default: last used, initially 35%%).")
     parser.add_argument("--latency", type=int, choices=range(10, 101), metavar="10..100",
                         help="Requested loopback latency in milliseconds (default: last used, initially 10).")
@@ -453,7 +565,10 @@ def main():
     parser.add_argument("--reference", choices=("full", "silent"), help="Echo reference: full speaker mix, or silent (default; no speaker echo cancellation). Saved across restarts.")
     parser.add_argument("--compressor", choices=("off", "peaks"), help="Reduce loud voice peaks without makeup gain (default: last used, initially off).")
     parser.add_argument("--debug", action="store_true", help="Record audio and diagnostics until Enter, then stop karaoke and save the recording.")
+    parser.add_argument("--live", action="store_true", help="With eq: switch only an already-running karaoke session (for shortcuts).")
     args = parser.parse_args()
+    if args.live and (args.command != "eq" or args.debug):
+        parser.error("Use karaoke eq PRESET --live.")
     if args.debug and (args.command not in ("on", "eq", "mic") or not sys.stdin.isatty()):
         parser.error("Use karaoke --debug, karaoke eq PRESET --debug, or karaoke mic --debug in a terminal.")
     if args.list and args.command != "devices":
@@ -461,7 +576,7 @@ def main():
     if args.level is not None and args.command not in ("volume", "eq"):
         parser.error("Use karaoke volume NUMBER or karaoke eq PRESET.")
     if args.command == "eq" and args.level not in ("flat", *EQ_PRESETS):
-        parser.error("Choose an EQ preset: flat, vocal, vocal-notch, radio, or tuned. Example: karaoke eq vocal.")
+        parser.error("Choose an EQ preset: flat, vocal, vocal-notch, megaphone, radio, or tuned. Example: karaoke eq vocal.")
     if args.command == "volume" and args.level is not None:
         try:
             args.level = percent(args.level)
@@ -491,71 +606,7 @@ def main():
         select_device(items("sinks"), "sink", args.sink)
     with (runtime_dir() / "control.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "eq" or (args.command == "on" and any(getattr(args, key) is not None for key in ("eq", "aec", "reference", "compressor", "source", "sink"))):
-            if args.command == "eq":
-                args.eq = args.level
-            stream = monitor_input()
-            if stream and args.volume is None:
-                args.volume = round(max(v["value"] for v in stream["volume"].values()) * 100 / 65536)
-            run("systemctl", "--user", "stop", UNIT, check=False)
-            args.command = "on"
-        if args.command == "devices":
-            for device in available_microphones(items("sources")):
-                print(f'{microphone_label(device)}\n  {device["name"]}')
-            print("Use karaoke mic to pick, or --source with an exact name or unique description.")
-        elif args.command == "off":
-            run("systemctl", "--user", "stop", UNIT, check=False)
-            if run("systemctl", "--user", "is-active", UNIT, check=False) in ("active", "deactivating"):
-                raise RuntimeError("Karaoke did not stop. Run systemctl --user status karaoke.")
-            print("Karaoke is off.")
-        elif args.command == "status":
-            print(run("systemctl", "--user", "status", "--no-pager", UNIT, check=False))
-            state = runtime_dir() / "state.json"
-            if state.exists():
-                print(state.read_text())
-            stream = monitor_input()
-            if stream:
-                print("Monitor volume: " + next(iter(stream["volume"].values()))["value_percent"])
-        elif args.command == "volume":
-            if args.level is None:
-                parser.error("Give a volume: karaoke volume 35")
-            set_volume(args.level)
-            print(f"Monitor volume: {args.level}%")
-        else:
-            if run("systemctl", "--user", "is-active", UNIT, check=False) == "active":
-                if not args.debug:
-                    print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
-                    return
-            else:
-                saved = load_settings()
-                for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "tuned"), ("aec", "standard"), ("reference", "silent"), ("compressor", "off")):
-                    if getattr(args, key) is None:
-                        setattr(args, key, saved.get(key, default))
-                # Fail before starting the service if device selection is impossible.
-                selected_sink, _ = select_device(items("sinks"), "sink", args.sink)
-                selected_source, _ = select_device(items("sources"), "source", args.source)
-                args.sink = selected_sink["name"]
-                args.source = selected_source["name"]
-                (runtime_dir() / "state.json").unlink(missing_ok=True)
-                run("systemctl", "--user", "reset-failed", UNIT, check=False)
-                command = [sys.executable, str(Path(__file__).resolve()), "_run",
-                           "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq,
-                           "--aec", args.aec, "--reference", args.reference, "--compressor", args.compressor]
-                for option in ("source", "sink"):
-                    if getattr(args, option):
-                        command += ["--" + option, getattr(args, option)]
-                run("systemd-run", "--user", "--collect", "--unit", UNIT,
-                    "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
-                    "--setenv=PATH=" + os.environ["PATH"],
-                    "--setenv=KARAOKE_AEC_GENTLE_LIB=" + os.environ.get("KARAOKE_AEC_GENTLE_LIB", ""),
-                    "--setenv=KARAOKE_COMPRESSOR_LIB=" + os.environ.get("KARAOKE_COMPRESSOR_LIB", ""),
-                    "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
-                try:
-                    wait_for(lambda: (runtime_dir() / "state.json").exists(), [])
-                except RuntimeError:
-                    run("systemctl", "--user", "stop", UNIT, check=False)
-                    raise
-                print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. Reference: {args.reference}. Compressor: {args.compressor}. Stop: karaoke off")
+        control(args, parser)
     if args.debug:
         # Release the control lock before waiting for input, so karaoke off and
         # the emergency key can stop the service while recording.

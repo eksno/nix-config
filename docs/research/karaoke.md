@@ -10,10 +10,11 @@ cancellation found in testing; it does not cancel sound returning from speakers.
 ```sh
 karaoke                   # Resume the last setup (first use: laptop mic, 35%).
 karaoke volume 50         # Change only the microphone monitor volume.
-karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
+karaoke eq vocal          # Gentle voice EQ; switches live while running.
 karaoke eq vocal-notch    # Vocal EQ plus a narrow cut at the measured ringing frequency.
 karaoke eq vocal-notch --debug # Record this setup until Enter, then stop karaoke.
 karaoke eq radio          # Narrow old-radio tone.
+karaoke eq megaphone      # Nasal, forward megaphone effect.
 karaoke eq flat           # Remove the voice EQ.
 karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setup.
 karaoke --compressor peaks # Reduce loud peaks without boosting quiet singing.
@@ -212,8 +213,7 @@ works while the screen is locked. It stops the monitor before removing its echo
 reference. Echo cancellation remains enabled.
 
 The automatic tone detector and notch filters were removed after a held high note
-around 656 Hz caused a false shutdown. The flat preset uses a direct PipeWire
-loopback from the echo-cancelled microphone. There is no automatic feedback cutoff.
+around 656 Hz caused a false shutdown. The flat preset selects a direct branch inside the filter graph, bypassing EQ. There is no automatic feedback cutoff.
 
 Live tests found that loud singing overloaded the C920 input at 44 dB and 34 dB
 capture gain. Reducing it to 24 dB improved the sound during those early tests.
@@ -342,3 +342,26 @@ Recordings start close together but are not sample-synchronized; align them
 before comparing waveforms. Speaker-monitor audio does not measure acoustic
 speaker distortion. Debug recording does not change EQ, compression, or volume
 beyond the normal startup behavior of the requested karaoke command.
+
+
+## Live performance EQ
+
+While karaoke is running:
+
+- **Super+F6:** `vocal-notch`, the normal vocal preset with the measured ringing cut.
+- **Super+F7:** `megaphone`, a 450 Hz–4.5 kHz band with a 3 dB presence boost at 1.5 kHz.
+- **Super+F8:** `radio`, the narrower 300 Hz–3.2 kHz preset with a 2 dB presence boost at 1.2 kHz.
+
+Radio and megaphone retain the 545 Hz cut. These are starting points for the
+operator's Tally Hall / Miracle Musical performance references, not measured
+reproductions of the studio effects. The normal vocal tone still needs listening
+work; selecting an effect does not resolve the microphone's underlying coloration.
+
+The shortcuts use `karaoke eq PRESET --live`, which does nothing while karaoke is
+off. Ordinary `karaoke eq PRESET` and `karaoke --eq PRESET` can still start a
+session. EQ-only changes update PipeWire controls in the existing graph; they do
+not restart the service, reconnect audio, or change mic, master, music, or voice
+volumes. Flat uses a direct branch in the same graph. The selected preset is
+saved immediately, and subsequent mixer-volume updates preserve that selection.
+EQ shortcuts also work during `--debug`; its volume log records the selected EQ
+at each sample. Compression/reference/device changes still restart the service.
