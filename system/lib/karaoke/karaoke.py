@@ -19,7 +19,6 @@ EQ_PRESETS["vocal-notch"] = EQ_PRESETS["vocal"]
 # Levels from the successful listening test; other hardware keeps its own gain.
 HARDWARE_LEVELS = {
     "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": 30,
-    "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink": 100,
 }
 
 
@@ -242,7 +241,7 @@ def set_volume(value):
 def apply_hardware_levels(devices, restore):
     for kind, device in devices:
         name = device["name"]
-        if name in HARDWARE_LEVELS:
+        if kind == "source" and name in HARDWARE_LEVELS:
             # Save every channel, even when already at the target level. Mixer
             # changes during karaoke must not replace the pre-session snapshot.
             values = tuple(str(v["value"]) for v in device["volume"].values())
@@ -453,7 +452,10 @@ def main():
     parser.add_argument("--aec", choices=("standard", "mobile", "gentle"), help="Echo canceller (default: last used, initially standard).")
     parser.add_argument("--reference", choices=("full", "silent"), help="Echo reference: full speaker mix, or silent (default; no speaker echo cancellation). Saved across restarts.")
     parser.add_argument("--compressor", choices=("off", "peaks"), help="Reduce loud voice peaks without makeup gain (default: last used, initially off).")
+    parser.add_argument("--debug", action="store_true", help="Record audio and diagnostics until Enter, then stop karaoke and save the recording.")
     args = parser.parse_args()
+    if args.debug and (args.command not in ("on", "eq", "mic") or not sys.stdin.isatty()):
+        parser.error("Use karaoke --debug, karaoke eq PRESET --debug, or karaoke mic --debug in a terminal.")
     if args.list and args.command != "devices":
         parser.error("Use karaoke devices --list.")
     if args.level is not None and args.command not in ("volume", "eq"):
@@ -521,37 +523,48 @@ def main():
             print(f"Monitor volume: {args.level}%")
         else:
             if run("systemctl", "--user", "is-active", UNIT, check=False) == "active":
-                print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
-                return
-            saved = load_settings()
-            for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "tuned"), ("aec", "standard"), ("reference", "silent"), ("compressor", "off")):
-                if getattr(args, key) is None:
-                    setattr(args, key, saved.get(key, default))
-            # Fail before starting the service if device selection is impossible.
-            selected_sink, _ = select_device(items("sinks"), "sink", args.sink)
-            selected_source, _ = select_device(items("sources"), "source", args.source)
-            args.sink = selected_sink["name"]
-            args.source = selected_source["name"]
-            (runtime_dir() / "state.json").unlink(missing_ok=True)
-            run("systemctl", "--user", "reset-failed", UNIT, check=False)
-            command = [sys.executable, str(Path(__file__).resolve()), "_run",
-                       "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq,
-                       "--aec", args.aec, "--reference", args.reference, "--compressor", args.compressor]
-            for option in ("source", "sink"):
-                if getattr(args, option):
-                    command += ["--" + option, getattr(args, option)]
-            run("systemd-run", "--user", "--collect", "--unit", UNIT,
-                "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
-                "--setenv=PATH=" + os.environ["PATH"],
-                "--setenv=KARAOKE_AEC_GENTLE_LIB=" + os.environ.get("KARAOKE_AEC_GENTLE_LIB", ""),
-                "--setenv=KARAOKE_COMPRESSOR_LIB=" + os.environ.get("KARAOKE_COMPRESSOR_LIB", ""),
-                "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
-            try:
-                wait_for(lambda: (runtime_dir() / "state.json").exists(), [])
-            except RuntimeError:
-                run("systemctl", "--user", "stop", UNIT, check=False)
-                raise
-            print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. Reference: {args.reference}. Compressor: {args.compressor}. Stop: karaoke off")
+                if not args.debug:
+                    print("Karaoke is already on. Use karaoke volume NUMBER or karaoke off.")
+                    return
+            else:
+                saved = load_settings()
+                for key, default in (("source", None), ("sink", None), ("volume", 35), ("latency", 10), ("eq", "tuned"), ("aec", "standard"), ("reference", "silent"), ("compressor", "off")):
+                    if getattr(args, key) is None:
+                        setattr(args, key, saved.get(key, default))
+                # Fail before starting the service if device selection is impossible.
+                selected_sink, _ = select_device(items("sinks"), "sink", args.sink)
+                selected_source, _ = select_device(items("sources"), "source", args.source)
+                args.sink = selected_sink["name"]
+                args.source = selected_source["name"]
+                (runtime_dir() / "state.json").unlink(missing_ok=True)
+                run("systemctl", "--user", "reset-failed", UNIT, check=False)
+                command = [sys.executable, str(Path(__file__).resolve()), "_run",
+                           "--volume", str(args.volume), "--latency", str(args.latency), "--eq", args.eq,
+                           "--aec", args.aec, "--reference", args.reference, "--compressor", args.compressor]
+                for option in ("source", "sink"):
+                    if getattr(args, option):
+                        command += ["--" + option, getattr(args, option)]
+                run("systemd-run", "--user", "--collect", "--unit", UNIT,
+                    "--property=KillMode=mixed", "--property=TimeoutStopSec=20",
+                    "--setenv=PATH=" + os.environ["PATH"],
+                    "--setenv=KARAOKE_AEC_GENTLE_LIB=" + os.environ.get("KARAOKE_AEC_GENTLE_LIB", ""),
+                    "--setenv=KARAOKE_COMPRESSOR_LIB=" + os.environ.get("KARAOKE_COMPRESSOR_LIB", ""),
+                    "--setenv=XDG_STATE_HOME=" + str(settings_path().parent.parent), *command)
+                try:
+                    wait_for(lambda: (runtime_dir() / "state.json").exists(), [])
+                except RuntimeError:
+                    run("systemctl", "--user", "stop", UNIT, check=False)
+                    raise
+                print(f"Karaoke is on. Monitor: {args.volume}%. EQ: {args.eq}. Reference: {args.reference}. Compressor: {args.compressor}. Stop: karaoke off")
+    if args.debug:
+        # Release the control lock before waiting for input, so karaoke off and
+        # the emergency key can stop the service while recording.
+        from karaoke_debug import record_debug
+        try:
+            record_debug(runtime_dir() / "state.json")
+        finally:
+            # Also stop if recording setup failed before its own cleanup began.
+            run("systemctl", "--user", "stop", UNIT, check=False)
 
 
 if __name__ == "__main__":

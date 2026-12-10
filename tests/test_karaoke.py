@@ -91,7 +91,8 @@ class SettingsTests(unittest.TestCase):
 
 class HardwareLevelTests(unittest.TestCase):
     def test_tested_devices_restore_exact_channels_after_mixer_changes(self):
-        source, sink = karaoke.HARDWARE_LEVELS
+        source = next(iter(karaoke.HARDWARE_LEVELS))
+        sink = "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink"
         devices = [("source", {"name": source, "volume": {"left": {"value": 26000}, "right": {"value": 27000}}}),
                    ("sink", {"name": sink, "volume": {"left": {"value": 85000}, "right": {"value": 86000}}})]
         live = {d["name"]: tuple(str(v["value"]) for v in d["volume"].values()) for _, d in devices}
@@ -101,11 +102,12 @@ class HardwareLevelTests(unittest.TestCase):
         restore = []
         with patch.object(karaoke, "pulse", side_effect=pulse):
             karaoke.apply_hardware_levels(devices, restore)
-            self.assertEqual(live, {source: ("30%",), sink: ("100%",)})
+            self.assertEqual(live, {source: ("30%",), sink: before[sink]})
             live[source] = ("50%",)
             live[sink] = ("90%",)
             karaoke.restore_hardware_levels(restore)
-        self.assertEqual(live, before)
+        self.assertEqual(live[source], before[source])
+        self.assertEqual(live[sink], ("90%",), "Shutdown changed the user-adjusted master volume")
 
     def test_other_hardware_keeps_its_gain(self):
         with patch.object(karaoke, "pulse") as pulse:
@@ -120,6 +122,15 @@ class HardwareLevelTests(unittest.TestCase):
                                              ("set-source-volume", "missing-mic", ("20000",))])
             self.assertEqual(pulse.call_count, 2)
             pulse.assert_called_with("set-sink-volume", "speaker", "65536")
+
+
+class DebugTests(unittest.TestCase):
+    def test_debug_requires_terminal_before_any_audio_changes(self):
+        with patch.object(sys, "argv", ["karaoke", "--debug"]), patch.object(sys.stdin, "isatty", return_value=False), \
+             patch.object(karaoke, "run", side_effect=AssertionError("Touched audio before checking terminal")), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                karaoke.main()
+            self.assertEqual(error.exception.code, 2)
 
 
 class PickerTests(unittest.TestCase):

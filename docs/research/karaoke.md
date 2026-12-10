@@ -1,7 +1,7 @@
 # Laptop karaoke
 
 Run `karaoke` to reuse the last microphone, speakers, monitor volume, latency, and EQ.
-Run `karaoke off` to stop monitoring and restore the previous audio routes and hardware levels.
+Run `karaoke off` to stop monitoring and restore the previous audio routes and microphone level.
 The command uses a temporary user service. It does not start at login.
 Fresh settings default to the tested `tuned` EQ and `silent` echo reference.
 Saved selections override those defaults. Silent reference avoids the vocal
@@ -12,6 +12,7 @@ karaoke                   # Resume the last setup (first use: laptop mic, 35%).
 karaoke volume 50         # Change only the microphone monitor volume.
 karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
 karaoke eq vocal-notch    # Vocal EQ plus a narrow cut at the measured ringing frequency.
+karaoke eq vocal-notch --debug # Record this setup until Enter, then stop karaoke.
 karaoke eq radio          # Narrow old-radio tone.
 karaoke eq flat           # Remove the voice EQ.
 karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setup.
@@ -42,8 +43,9 @@ Without interactive selection, first use selects an available internal ALSA
 speaker port and microphone port.
 It prefers digital or internal microphones and excludes unavailable headset ports,
 HDMI outputs, USB devices, Bluetooth devices, and sink monitors from automatic selection.
-It unmutes the selected devices. For the tested C920 and laptop speaker nodes,
-it applies 30% mic and 100% speaker volume. Other devices keep their hardware gain.
+It unmutes the selected devices. For the tested C920 node,
+it applies 30% C920 mic volume. The master speaker volume and all other device
+gains stay under operator control.
 The monitor starts at zero gain before the command sets its requested volume.
 
 Settings are saved in `$XDG_STATE_HOME/karaoke/settings.json`, normally
@@ -52,8 +54,9 @@ saved on the next one-second status check. Explicit options override saved value
 If a saved mic is disconnected, interactive startup asks the operator to choose;
 noninteractive startup fails instead of silently choosing a different mic.
 You can adjust hardware levels in the desktop mixer during karaoke. On stop,
-the command restores each channel to its level from before the session, even if
-you adjusted it while singing. This also applies to Super+Escape and cleanup after
+the command restores each C920 mic channel to its level from before the session,
+even if you adjusted it while singing. It does not set or restore master speaker
+volume, including when an effect change restarts the service. This also applies to Super+Escape and cleanup after
 an audio-process failure. A disconnected device cannot be restored until it exists;
 the service reports the failure and continues restoring the remaining devices.
 
@@ -160,8 +163,9 @@ A silent reference does not cancel sound returning from the speakers. The
 microphone processing path stays in place to preserve the tested setup, but it
 receives no speaker signal to subtract. Super+Escape remains the manual stop.
 `karaoke --reference full` restores the full speaker reference for comparison.
-Startup applies the tested C920 30% and laptop speaker 100% levels temporarily;
-shutdown restores their pre-session levels. Voice playback still uses its saved volume.
+Startup applies the tested C920 30% level temporarily; shutdown restores its
+pre-session level. The speaker master remains at the level you choose. Voice
+playback still uses its saved volume.
 
 ### Gentle standard cancellation experiment
 
@@ -214,7 +218,8 @@ loopback from the echo-cancelled microphone. There is no automatic feedback cuto
 Live tests found that loud singing overloaded the C920 input at 44 dB and 34 dB
 capture gain. Reducing it to 24 dB improved the sound during those early tests.
 The later successful test used C920 30%, speakers 100%, and voice playback 105%.
-The command now applies those hardware levels for the session as described above.
+The command applies the C920 level for the session; master speaker volume stays
+under operator control.
 
 For the C920, use `karaoke on --source C920 --volume 60`.
 Device selectors accept an exact node name or a unique name/description fragment.
@@ -316,3 +321,24 @@ quieter half. Offline replay through the configured compressor shows effectively
 no gain reduction at its -12 dB threshold. At -18 dB, the same replay reduces the
 loudest moments by up to 2.6 dB and leaves the quieter half unchanged. That
 threshold change is reserved for a separate test after the ringing comparison.
+
+
+## Interactive debug recording
+
+Run `karaoke eq vocal-notch --debug` for a recorded test of the ringing cut, or
+`karaoke --debug` to record the current setup. If karaoke is already running,
+`karaoke --debug` records that session without restarting it. Wait for `RECORDING`,
+then sing. Enter stops the recording and karaoke, and restores the session's
+microphone gain. Ctrl+C, `karaoke off`, and Super+Escape also end the test. The
+master speaker level stays where you set it. Keep music paused when comparing
+vocal tone; the speaker recording contains all sound routed to those speakers.
+
+The terminal prints the folder under `$XDG_CACHE_HOME/karaoke/recordings`
+(normally `~/.cache/karaoke/recordings`). It contains `raw-mic.wav`,
+`after-aec.wav`, `speaker-mix.wav`, recorder logs, selected settings, volume
+snapshots and a one-second volume log, the relevant PipeWire nodes and links,
+recorder start times, stop reason, and hashes of the command's source files.
+Recordings start close together but are not sample-synchronized; align them
+before comparing waveforms. Speaker-monitor audio does not measure acoustic
+speaker distortion. Debug recording does not change EQ, compression, or volume
+beyond the normal startup behavior of the requested karaoke command.
