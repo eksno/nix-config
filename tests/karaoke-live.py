@@ -56,6 +56,11 @@ try:
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["eq"] == preset
         assert len(nodes()) == 5
+    for compressor in ("peaks", "off", "peaks"):
+        print(run(command, "--compressor", compressor))
+        state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
+        assert state["compressor"] == compressor
+        assert len(nodes()) == 5
     for mode in ("mobile", "gentle", "standard"):
         print(run(command, "--aec", mode))
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
@@ -69,6 +74,7 @@ try:
             print(run(command))
         state = json.loads((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "karaoke/state.json").read_text())
         assert state["reference"] == "silent"
+        assert state["compressor"] == "peaks"
         assert len(nodes()) == 6
         graph = json.loads(run("pw-dump"))
         ids = {o["info"]["props"].get("node.name"): o["id"] for o in graph if o["type"].endswith(":Node")}

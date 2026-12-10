@@ -29,6 +29,7 @@ in
       runtimeInputs = [ pkgs.python3 pkgs.pipewire pkgs.pulseaudio pkgs.systemd pkgs.wireplumber pkgs.fzf ];
       text = ''
         export KARAOKE_AEC_GENTLE_LIB="${gentleAec}/lib/libkaraoke-gentle-aec.so"
+        export KARAOKE_COMPRESSOR_LIB="${pkgs.ladspaPlugins}/lib/ladspa/sc4m_1916.so"
         exec python3 ${./.}/karaoke.py "$@"
       '';
     })

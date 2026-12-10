@@ -14,6 +14,8 @@ karaoke eq vocal          # Gentle voice EQ; briefly restarts monitoring.
 karaoke eq radio          # Narrow old-radio tone.
 karaoke eq flat           # Remove the voice EQ.
 karaoke --reference silent --eq tuned  # Restore the tested C920 monitoring setup.
+karaoke --compressor peaks # Reduce loud peaks without boosting quiet singing.
+karaoke --compressor off   # Compare with compression bypassed.
 karaoke status            # Show service state, devices, and monitor volume.
 karaoke off
 karaoke on --latency 20   # Try a larger buffer if audio crackles.
@@ -273,3 +275,24 @@ The previous detector was tested with synthetic tones and virtual PipeWire
 devices, but it still stopped a real held high note. Those detector-specific
 tests were removed with the detector. Device-selection and silent lifecycle
 tests remain. Live listening is needed to assess each room and microphone setup.
+
+
+## Peak compression
+
+`karaoke --compressor peaks` adds the [SWH SC4 mono compressor](https://github.com/swh/ladspa/blob/master/sc4m_1916.xml)
+after EQ, through PipeWire's [LADSPA filter-chain support](https://docs.pipewire.org/page_module_filter_chain.html).
+The initial test uses peak detection, a -12 dBFS threshold, 3:1 ratio, 2 dB knee
+radius, 2 ms attack, and 150 ms release. Makeup gain is zero. Below the knee,
+settled gain is unity; louder input receives gain reduction. There is no
+look-ahead buffer. Attack and release affect gain response, not a delayed audio buffer.
+
+This is compression, not a hard output ceiling or a repair for clipping inside
+the microphone. The threshold is an initial listening-test setting. Existing mic,
+speaker, monitor, EQ, and reference settings still apply. Compression works with
+flat EQ too. `karaoke --compressor off` bypasses it. Both commands save the choice
+across restarts; without a saved choice it starts off.
+
+The offline check uses generated quiet/loud/quiet sine segments and checks that
+quiet audio returns to unity gain, loud audio is reduced, and no sample is boosted.
+The live lifecycle check keeps monitor volume at zero while switching compression,
+changing EQ, restarting, and testing cleanup after a process failure.
