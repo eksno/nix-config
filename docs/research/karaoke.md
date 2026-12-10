@@ -1,7 +1,7 @@
 # Laptop karaoke
 
 Run `karaoke` to reuse the last microphone, speakers, monitor volume, latency, and EQ.
-Run `karaoke off` to stop monitoring and restore the previous audio routes.
+Run `karaoke off` to stop monitoring and restore the previous audio routes and hardware levels.
 The command uses a temporary user service. It does not start at login.
 Fresh settings default to the tested `tuned` EQ and `silent` echo reference.
 Saved selections override those defaults. Silent reference avoids the vocal
@@ -39,7 +39,8 @@ Without interactive selection, first use selects an available internal ALSA
 speaker port and microphone port.
 It prefers digital or internal microphones and excludes unavailable headset ports,
 HDMI outputs, USB devices, Bluetooth devices, and sink monitors from automatic selection.
-It unmutes the selected devices but preserves their hardware gain.
+It unmutes the selected devices. For the tested C920 and laptop speaker nodes,
+it applies 30% mic and 100% speaker volume. Other devices keep their hardware gain.
 The monitor starts at zero gain before the command sets its requested volume.
 
 Settings are saved in `$XDG_STATE_HOME/karaoke/settings.json`, normally
@@ -47,7 +48,11 @@ Settings are saved in `$XDG_STATE_HOME/karaoke/settings.json`, normally
 saved on the next one-second status check. Explicit options override saved values.
 If a saved mic is disconnected, interactive startup asks the operator to choose;
 noninteractive startup fails instead of silently choosing a different mic.
-Hardware capture gain and speaker volume remain under the desktop audio controls.
+You can adjust hardware levels in the desktop mixer during karaoke. On stop,
+the command restores each channel to its level from before the session, even if
+you adjusted it while singing. This also applies to Super+Escape and cleanup after
+an audio-process failure. A disconnected device cannot be restored until it exists;
+the service reports the failure and continues restoring the remaining devices.
 
 Existing PulseAudio playback streams move to the laptop speakers.
 New applications use the speakers as the default output.
@@ -152,7 +157,8 @@ A silent reference does not cancel sound returning from the speakers. The
 microphone processing path stays in place to preserve the tested setup, but it
 receives no speaker signal to subtract. Super+Escape remains the manual stop.
 `karaoke --reference full` restores the full speaker reference for comparison.
-The saved settings do not force hardware mic gain or speaker volume.
+Startup applies the tested C920 30% and laptop speaker 100% levels temporarily;
+shutdown restores their pre-session levels. Voice playback still uses its saved volume.
 
 ### Gentle standard cancellation experiment
 
@@ -203,9 +209,9 @@ around 656 Hz caused a false shutdown. The flat preset uses a direct PipeWire
 loopback from the echo-cancelled microphone. There is no automatic feedback cutoff.
 
 Live tests found that loud singing overloaded the C920 input at 44 dB and 34 dB
-capture gain. Reducing it to 24 dB improved the sound. This is the current device
-setting, not a gain forced by the command. Speaker and monitor sliders remain
-under operator control.
+capture gain. Reducing it to 24 dB improved the sound during those early tests.
+The later successful test used C920 30%, speakers 100%, and voice playback 105%.
+The command now applies those hardware levels for the session as described above.
 
 For the C920, use `karaoke on --source C920 --volume 60`.
 Device selectors accept an exact node name or a unique name/description fragment.

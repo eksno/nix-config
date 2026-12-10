@@ -15,6 +15,11 @@ SOURCE = "karaoke.microphone"
 MONITOR = "karaoke.monitor"
 EQ_PRESETS = {"vocal": (100, 300, -3, 6500, .8), "radio": (300, 1200, 2, 3200, .8),
               "tuned": (100, 564, -12, 6500, 10)}
+# Levels from the successful listening test; other hardware keeps its own gain.
+HARDWARE_LEVELS = {
+    "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": 30,
+    "alsa_output.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Speaker__sink": 100,
+}
 
 
 def run(*args, check=True):
@@ -209,6 +214,25 @@ def set_volume(value):
     pulse("set-sink-input-volume", stream["index"], f"{value}%")
 
 
+def apply_hardware_levels(devices, restore):
+    for kind, device in devices:
+        name = device["name"]
+        if name in HARDWARE_LEVELS:
+            # Save every channel, even when already at the target level. Mixer
+            # changes during karaoke must not replace the pre-session snapshot.
+            values = tuple(str(v["value"]) for v in device["volume"].values())
+            restore.append((f"set-{kind}-volume", name, values))
+            pulse(f"set-{kind}-volume", name, f"{HARDWARE_LEVELS[name]}%")
+
+
+def restore_hardware_levels(restore):
+    for command, name, values in reversed(restore):
+        try:
+            pulse(command, name, *values)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"Could not restore {command}: {error}", file=sys.stderr)
+
+
 def wait_for(test, children):
     for _ in range(60):
         if any(p.poll() is not None for p in children):
@@ -222,7 +246,7 @@ def wait_for(test, children):
 
 def worker(args):
     state = runtime_dir() / "state.json"
-    children, restore = [], []
+    children, restore, restore_volumes = [], [], []
     silence_module = None
     stopped = False
 
@@ -272,7 +296,8 @@ def worker(args):
                        lambda current=current: current("active_port"))
             change(f"set-{kind}-mute", name, str(int(device["mute"])), "0",
                    lambda current=current: str(int(current("mute"))))
-        # Keep hardware gain unchanged. The new monitor starts silent, then receives its own gain.
+        apply_hardware_levels((("sink", sink), ("source", source)), restore_volumes)
+        # The new monitor starts silent, then receives its own gain.
         old_default = pulse("get-default-sink")
         if old_default != sink["name"]:
             restore.append(("default", "", old_default, sink["name"], lambda: pulse("get-default-sink")))
@@ -366,6 +391,7 @@ def worker(args):
                         pulse(command, target, old)
             except (RuntimeError, StopIteration, subprocess.TimeoutExpired) as error:
                 print(f"Could not restore {command}: {error}", file=sys.stderr)
+        restore_hardware_levels(restore_volumes)
         if silence_module is not None:
             try:
                 pulse("unload-module", silence_module)

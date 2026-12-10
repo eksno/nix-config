@@ -89,6 +89,39 @@ class SettingsTests(unittest.TestCase):
                 karaoke.load_settings()
 
 
+class HardwareLevelTests(unittest.TestCase):
+    def test_tested_devices_restore_exact_channels_after_mixer_changes(self):
+        source, sink = karaoke.HARDWARE_LEVELS
+        devices = [("source", {"name": source, "volume": {"left": {"value": 26000}, "right": {"value": 27000}}}),
+                   ("sink", {"name": sink, "volume": {"left": {"value": 85000}, "right": {"value": 86000}}})]
+        live = {d["name"]: tuple(str(v["value"]) for v in d["volume"].values()) for _, d in devices}
+        before = live.copy()
+        def pulse(command, name, *values):
+            live[name] = values
+        restore = []
+        with patch.object(karaoke, "pulse", side_effect=pulse):
+            karaoke.apply_hardware_levels(devices, restore)
+            self.assertEqual(live, {source: ("30%",), sink: ("100%",)})
+            live[source] = ("50%",)
+            live[sink] = ("90%",)
+            karaoke.restore_hardware_levels(restore)
+        self.assertEqual(live, before)
+
+    def test_other_hardware_keeps_its_gain(self):
+        with patch.object(karaoke, "pulse") as pulse:
+            restore = []
+            karaoke.apply_hardware_levels([("source", {"name": "other-mic"})], restore)
+            self.assertEqual(restore, [])
+            pulse.assert_not_called()
+
+    def test_disconnected_device_does_not_prevent_other_volume_restoration(self):
+        with patch.object(karaoke, "pulse", side_effect=[RuntimeError("disconnected"), ""]) as pulse, redirect_stderr(io.StringIO()):
+            karaoke.restore_hardware_levels([("set-sink-volume", "speaker", ("65536",)),
+                                             ("set-source-volume", "missing-mic", ("20000",))])
+            self.assertEqual(pulse.call_count, 2)
+            pulse.assert_called_with("set-sink-volume", "speaker", "65536")
+
+
 class PickerTests(unittest.TestCase):
     def test_picker_hides_monitors_own_source_and_unplugged_inputs(self):
         mic = device("mic", "Digital Microphone")
