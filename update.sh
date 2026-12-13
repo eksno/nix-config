@@ -125,7 +125,7 @@ fi
 
 # Refresh verse's coding tools from their release channels as the normal user.
 if [[ "$host" == verse && "$USER" == eksno ]] && ! $metered; then
-    npm install --global --prefix "$HOME/.npm" @openai/codex@latest ||
+    bun add --global @openai/codex@latest ||
         echo "Codex update failed; continuing the system update." >&2
     if [[ -x "$HOME/.local/bin/claude" ]]; then
         "$HOME/.local/bin/claude" update ||
