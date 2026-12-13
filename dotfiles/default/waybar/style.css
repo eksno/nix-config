@@ -38,14 +38,24 @@ window#waybar {
   padding-right: 10px;
 }
 
-#custom-recorder {
+#custom-recorder,
+#custom-recorder-mic {
   color: @lavender;
   padding-left: 10px;
   padding-right: 10px;
 }
 
-#custom-recorder.recording {
+#custom-recorder-mic {
+  padding-left: 0;
+}
+
+#custom-recorder.recording,
+#custom-recorder-mic.recording {
   color: @red;
+}
+
+#custom-recorder-mic.off {
+  color: @overlay0;
 }
 
 #backlight {

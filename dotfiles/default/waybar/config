@@ -7,6 +7,7 @@
   "modules-center": [],
   "modules-right": [
     "custom/recorder",
+    "custom/recorder-mic",
     "backlight",
     "pulseaudio",
     "custom/bluetooth",
@@ -73,8 +74,15 @@
     "signal": 8,
     "tooltip": true,
     "on-click": "~/.config/waybar/scripts/recorder.sh toggle",
-    "on-click-right": "~/.config/waybar/scripts/recorder.sh region",
-    "on-click-middle": "~/.config/waybar/scripts/recorder.sh mic"
+    "on-click-right": "~/.config/waybar/scripts/recorder.sh region"
+  },
+  "custom/recorder-mic": {
+    "exec": "~/.config/waybar/scripts/recorder.sh mic-status",
+    "return-type": "json",
+    "interval": 1,
+    "signal": 8,
+    "tooltip": true,
+    "on-click": "~/.config/waybar/scripts/recorder.sh mic"
   },
   "custom/bluetooth": {
     "exec": "~/.config/waybar/scripts/bluetooth.sh",

@@ -2,6 +2,7 @@
 # Waybar screen recorder (Loom stand-in) built on wl-screenrec.
 #
 #   recorder.sh status      JSON for the waybar module (polled every second)
+#   recorder.sh mic-status  JSON for the separate mic toggle module
 #   recorder.sh toggle      start a full-screen recording of the focused
 #                           monitor, or stop the one in progress
 #   recorder.sh region      pick a region with slurp and record it, or stop
@@ -44,18 +45,28 @@ recording_pid() {
 }
 
 status() {
-  local mic="$ICON_MIC" mic_txt="on"
-  mic_on || { mic="$ICON_MIC_OFF"; mic_txt="off"; }
   if recording_pid >/dev/null; then
     local start now secs
     start=$(cat "$START_FILE" 2>/dev/null || date +%s)
     now=$(date +%s)
     secs=$((now - start))
-    printf '{"text": "%s %02d:%02d %s", "class": "recording", "tooltip": "Recording to %s\\nClick: stop and save"}\n' \
-      "$ICON_REC" $((secs / 60)) $((secs % 60)) "$mic" "$(cat "$FILE_FILE" 2>/dev/null)"
+    printf '{"text": "%s %02d:%02d", "class": "recording", "tooltip": "Recording to %s\\nClick: stop and save"}\n' \
+      "$ICON_REC" $((secs / 60)) $((secs % 60)) "$(cat "$FILE_FILE" 2>/dev/null)"
   else
-    printf '{"text": "%s %s", "class": "idle", "tooltip": "Screen recorder (mic %s)\\nClick: record screen\\nRight-click: record region\\nMiddle-click: toggle mic\\nSaves to %s"}\n' \
-      "$ICON_CAM" "$mic" "$mic_txt" "$OUT_DIR"
+    printf '{"text": "%s", "class": "idle", "tooltip": "Screen recorder\\nClick: record screen\\nRight-click: record region\\nSaves to %s"}\n' \
+      "$ICON_CAM" "$OUT_DIR"
+  fi
+}
+
+# Separate module so the mic can be toggled with a plain click (trackpads
+# have no usable middle button).
+mic_status() {
+  local cls="idle"
+  recording_pid >/dev/null && cls="recording"
+  if mic_on; then
+    printf '{"text": "%s", "class": "%s", "tooltip": "Mic on\\nClick: record without mic"}\n' "$ICON_MIC" "$cls"
+  else
+    printf '{"text": "%s", "class": "off", "tooltip": "Mic off\\nClick: record with mic"}\n' "$ICON_MIC_OFF"
   fi
 }
 
@@ -125,6 +136,7 @@ start() {
 
 case "${1:-status}" in
   status) status ;;
+  mic-status) mic_status ;;
   toggle | region)
     if pid=$(recording_pid); then stop "$pid"; else start "$1"; fi
     ;;
@@ -137,7 +149,7 @@ case "${1:-status}" in
     fi
     ;;
   *)
-    echo "usage: $0 {status|toggle|region|mic}" >&2
+    echo "usage: $0 {status|mic-status|toggle|region|mic}" >&2
     exit 2
     ;;
 esac
