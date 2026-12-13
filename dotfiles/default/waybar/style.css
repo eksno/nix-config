@@ -38,6 +38,16 @@ window#waybar {
   padding-right: 10px;
 }
 
+#custom-recorder {
+  color: @lavender;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+#custom-recorder.recording {
+  color: @red;
+}
+
 #backlight {
   color: @yellow;
   padding-left: 10px;
