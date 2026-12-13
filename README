@@ -27,6 +27,13 @@ Add your host to `flake.nix` configuring your desired system.
 
 When you're done with configuration, run `./update.sh`
 
+Updates use binary caches before building missing packages from source.
+Custom package overrides can prevent cache reuse, even when the package version
+has not changed. Keep workarounds limited to the package set that needs them.
+NixOS applies a complete system configuration; it cannot omit a required package
+because its binary is unavailable. Use `./apply.sh` to apply local changes
+without updating dependency versions.
+
 After all that run `nix-env --uninstall git vim` to make it all declarative
 again, don't worry they're still installed through your config
 
