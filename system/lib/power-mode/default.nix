@@ -227,10 +227,21 @@ let
       cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo "default"
     }
 
+    # Each GT has its own range (Meteor Lake: render gt0 800-2250, media gt1
+    # 100-1300). The kernel rejects a max below the GT's min or above its RP0,
+    # and one rejected write caches the whole lever as unavailable. Clamp the
+    # value into each GT's range first.
     set_igpu_max() {
       if [ -n "$GPU_CARD" ] && [ -d "$GPU_CARD/gt/gt0" ]; then
         for gt in "$GPU_CARD"/gt/gt*/rps_max_freq_mhz; do
-          [ -f "$gt" ] && try_write "$gt" "$1" "igpu_max" || true
+          [ -f "$gt" ] || continue
+          local dir lo hi val="$1"
+          dir=$(dirname "$gt")
+          lo=$(cat "$dir/rps_min_freq_mhz" 2>/dev/null || echo "$val")
+          hi=$(cat "$dir/rps_RP0_freq_mhz" 2>/dev/null || echo "$val")
+          [ "$val" -lt "$lo" ] && val="$lo"
+          [ "$val" -gt "$hi" ] && val="$hi"
+          try_write "$gt" "$val" "igpu_max" || true
         done
       fi
     }

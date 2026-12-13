@@ -10,6 +10,7 @@
     ./corne-bt-recovery.nix
     ./kbd-backlight.nix
     ./audio-profile-guard.nix
+    ./power-mode-boot-probe.nix
 
     ../../lib/device/intel
   ];
