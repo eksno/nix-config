@@ -24,7 +24,7 @@
             intel-vaapi-driver = pkgs.intel-vaapi-driver.override { enableHybridCodec = true; };
           };
         };
-        overlays = [ ];
+        overlays = [ (import ./pkgs/overlay.nix) ];
       };
     in
     {
