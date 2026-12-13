@@ -123,6 +123,16 @@ if $no_lock; then
     metered=true
 fi
 
+# Refresh verse's coding tools from their release channels as the normal user.
+if [[ "$host" == verse && "$USER" == eksno ]] && ! $metered; then
+    npm install --global --prefix "$HOME/.npm" @openai/codex@latest ||
+        echo "Codex update failed; continuing the system update." >&2
+    if [[ -x "$HOME/.local/bin/claude" ]]; then
+        "$HOME/.local/bin/claude" update ||
+            echo "Claude Code update failed; continuing the system update." >&2
+    fi
+fi
+
 # ---- Nix rebuild (dotfiles are deployed via system.activationScripts.dotfiles) ----
 if $do_nix; then
     # Update flake.lock (make sure it's synced up, can fail but should be fine)
