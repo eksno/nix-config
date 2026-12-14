@@ -352,7 +352,7 @@ While karaoke is running:
 - **Super+F7:** `megaphone`, a 450 Hz–4.5 kHz band with a 3 dB presence boost at 1.5 kHz.
 - **Super+F8:** `radio`, the narrower 300 Hz–3.2 kHz preset with a 2 dB presence boost at 1.2 kHz.
 
-Radio and megaphone retain the 545 Hz cut. These are starting points for the
+Radio and megaphone retain the selected microphone's ringing cut. These are starting points for the
 operator's Tally Hall / Miracle Musical performance references, not measured
 reproductions of the studio effects. The normal vocal tone still needs listening
 work; selecting an effect does not resolve the microphone's underlying coloration.
@@ -365,3 +365,19 @@ volumes. Flat uses a direct branch in the same graph. The selected preset is
 saved immediately, and subsequent mixer-volume updates preserve that selection.
 EQ shortcuts also work during `--debug`; its volume log records the selected EQ
 at each sample. Compression/reference/device changes still restart the service.
+
+
+## Hollyland ringing test, 2026-12-14
+
+Recording `20261214-185629-debug-vuo3s5qp` uses the Hollyland wireless USB mic
+at 100%, speakers at 120%, and monitor at 105%, with vocal-notch EQ, silent
+reference, and peak compression. A narrow peak around 1333–1345 Hz dominates
+parts of the take, especially seconds 9–10. No captured samples reach digital
+full scale; this does not rule out acoustic or microphone distortion.
+
+For this exact Hollyland source, vocal-notch, radio, and megaphone now use a
+1340 Hz cut at -9 dB, Q 10. C920 and uncalibrated sources retain the existing
+545 Hz, -6 dB, Q 10 cut. Startup and live EQ changes select the same profile
+from the physical source name. Volume, compression, and other EQ controls are
+unchanged. This is a first listening comparison at the same position and levels,
+not a calibration for every room or a claim that feedback is eliminated.

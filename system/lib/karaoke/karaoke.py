@@ -16,6 +16,12 @@ MONITOR = "karaoke.monitor"
 EQ_PRESETS = {"vocal": (100, 300, -3, 6500, .8), "radio": (300, 1200, 2, 3200, .8),
               "tuned": (100, 564, -12, 6500, 10), "megaphone": (450, 1500, 3, 4500, 1.0)}
 EQ_PRESETS["vocal-notch"] = EQ_PRESETS["vocal"]
+# Measured with these microphones and the laptop speakers in this room.
+# Frequency, Q, and cut in dB; uncalibrated sources retain the original profile.
+RING_PROFILES = {
+    "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": (545, 10, -6),
+    "alsa_input.usb-Shenzhen_Hollyland_Technology_Co._Ltd_Wireless_microphone_24822523QJ2-01.analog-stereo": (1340, 10, -9),
+}
 # Levels from the successful listening test; other hardware keeps its own gain.
 HARDWARE_LEVELS = {
     "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": 30,
@@ -152,8 +158,9 @@ def compressor_controls():
             "Knee radius (dB)": 2, "Makeup gain (dB)": 0}
 
 
-def eq_nodes(preset):
+def eq_nodes(preset, source=None):
     highpass, middle, gain, lowpass, middle_q = EQ_PRESETS["vocal" if preset == "flat" else preset]
+    ring_frequency, ring_q, ring_gain = RING_PROFILES.get(source, (545, 10, -6))
     return [
         {"type": "builtin", "name": "input", "label": "copy"},
         {"type": "builtin", "name": "rumble", "label": "bq_highpass",
@@ -161,7 +168,8 @@ def eq_nodes(preset):
         {"type": "builtin", "name": "tone", "label": "bq_peaking",
          "control": {"Freq": middle, "Q": middle_q, "Gain": gain}},
         {"type": "builtin", "name": "ring", "label": "bq_peaking",
-         "control": {"Freq": 545, "Q": 10, "Gain": -6 if preset in ("vocal-notch", "radio", "megaphone") else 0}},
+         "control": {"Freq": ring_frequency, "Q": ring_q,
+                     "Gain": ring_gain if preset in ("vocal-notch", "radio", "megaphone") else 0}},
         {"type": "builtin", "name": "treble", "label": "bq_lowpass",
          "control": {"Freq": lowpass, "Q": .707, "Gain": 0}},
         {"type": "builtin", "name": "blend", "label": "mixer",
@@ -170,10 +178,10 @@ def eq_nodes(preset):
     ]
 
 
-def eq_config(sink, latency, preset, compressor="off"):
+def eq_config(sink, latency, preset, compressor="off", source=None):
     # Keep one graph for every preset. Flat selects the direct branch; the
     # other presets select the EQ branch, without reconnecting audio streams.
-    graph = {"nodes": eq_nodes(preset), "inputs": ["input:In"], "outputs": ["blend:Out"],
+    graph = {"nodes": eq_nodes(preset, source), "inputs": ["input:In"], "outputs": ["blend:Out"],
              "links": [{"output": "input:Out", "input": "rumble:In"},
                        {"output": "rumble:Out", "input": "tone:In"},
                        {"output": "tone:Out", "input": "ring:In"},
@@ -207,7 +215,7 @@ def switch_live_eq(preset):
     data = json.loads(state.read_text())
     if "eq_node" not in data:
         return False
-    params = [entry for node in eq_nodes(preset) for key, value in node.get("control", {}).items()
+    params = [entry for node in eq_nodes(preset, data["source"]) for key, value in node.get("control", {}).items()
               for entry in (node["name"] + ":" + key, value)]
     run("pw-cli", "set-param", data["eq_node"], "Props", json.dumps({"params": params}))
     update_settings({"eq": preset})
@@ -393,7 +401,7 @@ def worker(args):
                                          env=echo_environment))
         wait_for(lambda: any(s["name"] == SOURCE for s in items("sources")), children)
         monitor_command = ["pw-cli", "-m", "load-module", "libpipewire-module-filter-chain",
-                           json.dumps(eq_config(sink["name"], args.latency, args.eq, args.compressor))]
+                           json.dumps(eq_config(sink["name"], args.latency, args.eq, args.compressor, source["name"]))]
         children.append(subprocess.Popen(monitor_command,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
         wait_for(monitor_input, children)

@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 import tempfile
 import io
+import json
 from contextlib import redirect_stderr
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -133,6 +134,38 @@ class HardwareLevelTests(unittest.TestCase):
 
 
 class LiveEqTests(unittest.TestCase):
+    def test_startup_uses_the_selected_microphones_ringing_cut(self):
+        profiles = {
+            "alsa_input.usb-046d_HD_Pro_Webcam_C920-02.analog-stereo": (545, -6),
+            "alsa_input.usb-Shenzhen_Hollyland_Technology_Co._Ltd_Wireless_microphone_24822523QJ2-01.analog-stereo": (1340, -9),
+        }
+        for source, (frequency, gain) in profiles.items():
+            for preset in ("vocal-notch", "radio", "megaphone", "vocal", "flat"):
+                with self.subTest(source=source, preset=preset):
+                    config = karaoke.eq_config("speakers", 10, preset, source=source)
+                    ring = next(n for n in config["filter.graph"]["nodes"] if n["name"] == "ring")
+                    self.assertEqual(ring["control"], {
+                        "Freq": frequency, "Q": 10,
+                        "Gain": gain if preset in ("vocal-notch", "radio", "megaphone") else 0,
+                    })
+
+    def test_live_switch_keeps_hollyland_cut(self):
+        source = "alsa_input.usb-Shenzhen_Hollyland_Technology_Co._Ltd_Wireless_microphone_24822523QJ2-01.analog-stereo"
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(karaoke, "runtime_dir", return_value=Path(directory)), \
+             patch.object(karaoke, "run", return_value="active") as run, \
+             patch.object(karaoke, "update_settings"):
+            state = Path(directory) / "state.json"
+            state.write_text(json.dumps({"source": source, "eq_node": 123, "eq": "vocal-notch"}))
+            self.assertTrue(karaoke.switch_live_eq("radio"))
+            args = run.call_args.args
+            self.assertEqual(args[:4], ("pw-cli", "set-param", 123, "Props"))
+            params = json.loads(args[4])["params"]
+            controls = dict(zip(params[::2], params[1::2]))
+            self.assertEqual(controls["ring:Freq"], 1340)
+            self.assertEqual(controls["ring:Gain"], -9)
+            self.assertEqual(json.loads(state.read_text())["eq"], "radio")
+
     def test_shortcut_does_not_start_karaoke_when_off(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(sys, "argv", ["karaoke", "eq", "radio", "--live"]), \
              patch.object(karaoke, "runtime_dir", return_value=Path(directory)), \
