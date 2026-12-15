@@ -1035,7 +1035,7 @@ let
 in
 {
   systemd.services.power-boost = lib.mkIf onVerse {
-    description = "Manage adaptive L0 Boost for manual and Steam workloads";
+    description = "Manage manual and demand-based L0 Boost and component cooling";
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
       ExecStart = boost;
