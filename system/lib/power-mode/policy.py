@@ -221,7 +221,7 @@ def boost_notification(notify_send):
         return
     if not 0 <= time.time_ns() - stamp < 30_000_000_000:
         return
-    icon = Path(__file__).with_name("boost.svg")
+    icon = Path(__file__).with_name("boost.png")
     subprocess.run(
         [notify_send, "-a", "Power Mode", "-i", str(icon), "-u", urgency,
          "-t", "12000" if urgency == "critical" else "5000",

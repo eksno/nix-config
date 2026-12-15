@@ -9,7 +9,7 @@ let
     cp ${./cli.py} $out/cli.py
     cp ${./boost.py} $out/boost.py
     cp ${./demand.py} $out/demand.py
-    cp ${./boost.svg} $out/boost.svg
+    ${pkgs.librsvg}/bin/rsvg-convert ${./boost.svg} -o $out/boost.png
   '';
   power-mode = pkgs.writeShellScriptBin "power-mode" ''
     set -euo pipefail

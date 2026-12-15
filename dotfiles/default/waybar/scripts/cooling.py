@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Waybar thermal summary for verse. Read-only and independent of Boost."""
 import json
+import signal
 from pathlib import Path
 import time
 
@@ -84,6 +85,7 @@ class Cooling:
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     meter = Cooling()
     while True:
         print(json.dumps(meter.summary(time.monotonic(), **sensors()), ensure_ascii=False), flush=True)
