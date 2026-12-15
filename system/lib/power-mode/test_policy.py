@@ -228,5 +228,23 @@ class WatchdogTests(PersistenceTests):
         self.assertIn("Manual level L2 remains", self.commands[0][-1])
 
 
+    def test_gaming_notification_retry_and_deduplication(self):
+        event = policy.RUNTIME / "gaming-notice.json"
+        policy.atomic_write(event, json.dumps([policy.time.time_ns(), "Near cutoff", "90°C", "critical"]))
+        with patch.object(policy.subprocess, "run") as send:
+            send.side_effect = subprocess.TimeoutExpired("notify-send", 3)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                policy.gaming_notification("notify-test")
+            send.side_effect = None
+            policy.gaming_notification("notify-test")
+            policy.gaming_notification("notify-test")
+            self.assertEqual(send.call_count, 2)
+            self.assertIn("critical", send.call_args.args[0])
+            self.assertIn("90°C", send.call_args.args[0])
+            policy.atomic_write(event, json.dumps([1, "Stale", "Old session", "normal"]))
+            policy.gaming_notification("notify-test")
+            self.assertEqual(send.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

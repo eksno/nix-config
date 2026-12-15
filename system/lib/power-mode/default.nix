@@ -7,6 +7,7 @@ let
     mkdir -p $out
     cp ${./policy.py} $out/policy.py
     cp ${./cli.py} $out/cli.py
+    cp ${./gaming.svg} $out/gaming.svg
   '';
   power-mode = pkgs.writeShellScriptBin "power-mode" ''
     set -euo pipefail
@@ -888,14 +889,10 @@ let
     ${lib.optionalString onVerse ''
       case "''${1:-}" in
         [0-9]|calibrate|stretch)
-          ${gaming} before-level
+          ${gaming} before-level "$1"
           ;;
         status)
-          if [ -e /run/power-mode/gaming-active ]; then
-            echo "Gaming active (3.2 GHz, 32 W sustained, 40 W burst)"
-          elif [ -e /run/power-mode/gaming-paused ]; then
-            echo "Gaming paused until Steam apps exit. Check journalctl -u gaming-power."
-          fi
+          ${gaming} status
           ;;
       esac
     ''}

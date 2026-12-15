@@ -117,3 +117,72 @@ class GamingTest(unittest.TestCase):
                 with patch.object(gaming, "sensor", side_effect=[temp, rpm]):
                     with self.assertRaises(OSError):
                         self.original_health()
+
+    def sample(self, temp, count=1):
+        self.health.return_value = (temp, 5000, 1)
+        for _ in range(count):
+            self.monitor.tick()
+        return tuple(gaming.number(path) // 1_000_000 for path in [gaming.PL1, gaming.PL2])
+
+    @patch.object(gaming, "notice")
+    def test_power_steps_and_hysteresis(self, notify):
+        self.assertEqual(self.sample(75), (32, 40))
+        self.assertIn("on", notify.call_args.args[0])
+        self.assertEqual(self.sample(85, 2), (32, 40))
+        self.assertEqual(self.sample(86), (32, 36))
+        self.assertEqual(self.sample(88), (31, 34))
+        self.assertEqual(self.sample(90), (30, 32))
+        self.assertEqual(notify.call_args.args[-1], "critical")
+        self.assertIn("92°C", notify.call_args.args[1])
+        self.assertEqual(self.sample(89, 10), (30, 32))
+        self.assertEqual(self.sample(85, 29), (30, 32))
+        self.sample(86)
+        self.assertEqual(notify.call_count, 4)
+        self.assertEqual(self.sample(85, 30), (31, 34))
+        self.assertEqual(self.sample(85, 30), (32, 36))
+        self.assertEqual(self.sample(80, 30), (32, 40))
+        self.assertEqual(notify.call_count, 7)
+        self.check(True)
+
+    @patch.object(gaming, "notice")
+    def test_hot_start_and_emergency_pause(self, notify):
+        self.assertEqual(self.sample(90), (30, 32))
+        self.assertEqual(notify.call_count, 1)
+        self.health.side_effect = gaming.SafetyPause("CPU reached 92°C.")
+        self.monitor.tick()
+        self.check(False)
+        self.assertIn("92°C", gaming.BLOCKED.read_text())
+        self.assertEqual(notify.call_args.args[0], "Gaming mode paused")
+        self.monitor.tick()
+        self.assertEqual(notify.call_count, 2)
+
+    @patch.object(gaming, "notice")
+    def test_exit_and_unplug_explain_the_reason_once(self, notify):
+        self.sample(70)
+        self.sample(90)
+        gaming.AC.write_text("0")
+        self.monitor.tick()
+        self.monitor.tick()
+        self.assertEqual(notify.call_count, 3)
+        self.assertIn("battery", notify.call_args.args[1])
+        self.check(False)
+        gaming.AC.write_text("1")
+        self.sample(76)
+        self.events.write_text("populated 0")
+        self.monitor.tick()
+        self.assertIn("closed", notify.call_args.args[1])
+        self.check(False)
+
+    def test_cooling_write_failure_pauses_and_restores(self):
+        self.sample(75)
+        write = gaming.write
+
+        def reject(path, value):
+            if value == 34000000:
+                raise OSError("burst failed")
+            write(path, value)
+
+        with patch.object(gaming, "write", reject):
+            self.assertEqual(self.sample(88), (28, 30))
+        self.assertTrue(gaming.BLOCKED.exists())
+        self.check(False)

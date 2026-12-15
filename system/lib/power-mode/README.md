@@ -76,7 +76,7 @@ The Steam client alone does not trigger it. Games launched outside Steam
 without a matching scope keep the normal profile.
 
 Once the fan is running, the service caps CPU frequencies at 3.2 GHz, leaving
-slower cores at their hardware maximum. It raises the package limits from
+slower cores at their hardware maximum. It can raise the package limits from
 28/30 W to 32/40 W sustained/burst. The higher sustained limit exceeds the
 Zenbook's advertised 28 W rating. Unplugging, closing the last Steam app or
 stopping the service restores normal L0. Selecting L1–L9 applies that level.
@@ -87,3 +87,27 @@ seconds. It restores L0 and pauses until all Steam apps exit on a missing
 sensor, package temperature of 92°C or higher, fan speed below 1,000 RPM,
 thermal throttling or unexpected changes to the limits. These are conservative
 local cutoffs. Firmware protections remain enabled.
+
+### Temperature control and desktop alerts
+
+The gaming monitor checks CPU package temperature once per second. It applies
+the matching ceiling on the first reading, including jumps across several
+thresholds. The CPU cap stays at 3.2 GHz while gaming mode is active.
+
+| Temperature reached | Sustained limit | Burst limit | Desktop alert |
+| --- | ---: | ---: | --- |
+| Start below 86°C | 32 W | 40 W | Gaming mode on |
+| 86°C | 32 W | 36 W | Burst reduced |
+| 88°C | 31 W | 34 W | Gaming power reduced |
+| 90°C | 30 W | 32 W | Near cutoff |
+| 92°C | Normal L0 | Normal L0 | Gaming mode paused |
+
+Each 30 consecutive readings at or below 85°C restores one step. Warmer
+readings reset that timer. A safety pause still requires closing all Steam
+apps. The 92°C cutoff pauses the gaming profile, leaving the laptop running.
+
+The desktop watchdog shows the latest change in a single notification slot.
+Warnings at 90°C and safety pauses use critical urgency. If notifications
+are unavailable, cooling continues independently. Events expire after 30
+seconds. Use `power-mode status` for the current limits, temperature, fan
+speed and reason for a pause.

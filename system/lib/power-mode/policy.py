@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 DEFAULT_RULES = "25:notif,10:notif"
 DATA = Path("/var/lib/power-mode")
@@ -198,7 +199,33 @@ def remember_manual(level):
     atomic_write(RUNTIME / "manual-override", f"{level}\n")
 
 
+def gaming_notification(notify_send):
+    # A desktop outage must never block thermal protection or battery policy.
+    event = RUNTIME / "gaming-notice.json"
+    if not event.exists():
+        return
+    delivered = watchdog_state_file().with_name("power-mode-gaming-seen")
+    stamp, title, body, urgency = json.loads(event.read_text())
+    if delivered.exists() and delivered.read_text() == str(stamp):
+        return
+    if not 0 <= time.time_ns() - stamp < 30_000_000_000:
+        return
+    icon = Path(__file__).with_name("gaming.svg")
+    subprocess.run(
+        [notify_send, "-a", "Power Mode", "-i", str(icon), "-u", urgency,
+         "-t", "12000" if urgency == "critical" else "5000",
+         "-h", "string:x-dunst-stack-tag:power-mode-gaming",
+         "-h", "string:x-canonical-private-synchronous:power-mode-gaming",
+         "--", title, body], check=True, timeout=3
+    )
+    atomic_write(delivered, str(stamp), mode=0o600)
+
+
 def tick(power_mode, notify_send):
+    try:
+        gaming_notification(notify_send)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f"Gaming notification failed — {error}", file=sys.stderr)
     reading = battery_reading()
     if reading is None:
         return
