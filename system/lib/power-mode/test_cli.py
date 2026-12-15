@@ -20,7 +20,7 @@ class CliTests(unittest.TestCase):
     def test_help_never_reads_state_or_runs_privileged_commands(self):
         with patch.object(Path, "read_text", side_effect=AssertionError("Help read state")), \
              patch.object(subprocess, "run", side_effect=AssertionError("Help ran a command")):
-            for args in [[], ["-h"], ["--help"], ["help"], ["help", "configure"],
+            for args in [["boost", "--help"], ["bias", "--help"], [], ["-h"], ["--help"], ["help"], ["help", "configure"],
                          ["configure", "--help"], ["configure", "bad-input", "-h"],
                          ["status", "--help"], ["5", "--help"], ["config", "-h"],
                          ["calibrate", "-h"], ["stretch", "--help"], ["charge-limit", "-h"]]:
@@ -31,7 +31,7 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(errors, "")
 
     def test_invalid_arguments_stop_before_privilege(self):
-        for args in [["unknown"], ["5", "extra"], ["status", "extra"], ["configure", "a", "b"],
+        for args in [["bias", "bogus"], ["boost", "cpu"], ["unknown"], ["5", "extra"], ["status", "extra"], ["configure", "a", "b"],
                      ["stretch"], ["stretch", "0"], ["stretch", "1;id"], ["charge-limit", "101"]]:
             with self.subTest(args=args):
                 status, _, errors = self.run_cli(args)
@@ -39,7 +39,7 @@ class CliTests(unittest.TestCase):
                 self.assertIn("power-mode", errors)
 
     def test_valid_mutations_continue_to_hardware_wrapper(self):
-        for args in [["5"], ["status"], ["calibrate"], ["stretch", "4.5"],
+        for args in [["boost"], ["boost", "toggle"], ["bias", "cpu"], ["bias", "auto"], ["5"], ["status"], ["calibrate"], ["stretch", "4.5"],
                      ["charge-limit"], ["charge-limit", "80"], ["configure", "25:notif,10:notif"]]:
             self.assertEqual(self.run_cli(args)[0], cli.CONTINUE)
 

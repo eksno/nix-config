@@ -2,12 +2,14 @@
 
 let
   onVerse = config.networking.hostName == "verse";
-  gaming = "${pkgs.python3}/bin/python3 -I -u ${./gaming.py}";
+  boost = "${pkgs.python3}/bin/python3 -I -u ${power-policy}/boost.py";
   power-policy = pkgs.runCommand "power-mode-policy" {} ''
     mkdir -p $out
     cp ${./policy.py} $out/policy.py
     cp ${./cli.py} $out/cli.py
-    cp ${./gaming.svg} $out/gaming.svg
+    cp ${./boost.py} $out/boost.py
+    cp ${./demand.py} $out/demand.py
+    cp ${./boost.svg} $out/boost.svg
   '';
   power-mode = pkgs.writeShellScriptBin "power-mode" ''
     set -euo pipefail
@@ -31,13 +33,24 @@ let
     ${pkgs.util-linux}/bin/flock 9
 
     case "''${1:-}" in
+      bias)
+        ${if onVerse then ''
+          exec ${boost} bias "''${2:-status}"
+        '' else ''
+          echo "Power bias is available on verse only." >&2
+          exit 1
+        ''}
+        ;;
       configure|config)
         exec ${pkgs.python3}/bin/python3 ${power-policy}/policy.py "$@"
         ;;
     esac
 
-    # An automatic request must not replace a manual choice from this boot.
-    if [ "''${1:-}" = "--auto" ] && [ -f /run/power-mode/manual-override ]; then
+    # Recheck after locking so a stale watchdog request cannot undo a user action.
+    policy_target() {
+      ${pkgs.python3}/bin/python3 ${power-policy}/policy.py target
+    }
+    if [ "''${1:-}" = "--auto" ] && [ "$2" != "$(policy_target)" ]; then
       exit 75
     fi
 
@@ -696,6 +709,9 @@ let
         ${pkgs.python3}/bin/python3 ${power-policy}/policy.py manual "$level"
       fi
 
+      ${lib.optionalString onVerse ''
+        ${boost} bias apply
+      ''}
       echo -e "''${CYAN}Applied L$level ($((level * 100 / 9))%)''${RESET}"
 
       if [ "$level" -ge 9 ]; then
@@ -886,13 +902,40 @@ let
       shift
     fi
 
+    if [ "$1" = boost ]; then
+      ${if onVerse then ''
+        action="''${2:-status}"
+        if [ "$action" != status ]; then
+          if [ "$action" != off ] && ! ${pkgs.systemd}/bin/systemctl is-active --quiet power-boost.service; then
+            echo "Boost monitor unavailable. Check systemctl status power-boost." >&2
+            exit 1
+          fi
+          ${boost} select "$action"
+          target=$(policy_target)
+          if [ "$(cat "$STATE_DIR/current-level" 2>/dev/null || true)" != "$target" ]; then
+            ${boost} before-level "$target"
+            _AUTO=1
+            apply_level "$target"
+          fi
+          # Let the monitor verify the new limits before showing status.
+          ${pkgs.util-linux}/bin/flock -u 9
+          ${boost} wait
+          ${pkgs.util-linux}/bin/flock 9
+        fi
+        exec ${boost} status
+      '' else ''
+        echo "Boost is available on verse only." >&2
+        exit 1
+      ''}
+    fi
+
     ${lib.optionalString onVerse ''
       case "''${1:-}" in
         [0-9]|calibrate|stretch)
-          ${gaming} before-level "$1"
+          ${boost} before-level "$1" "$_AUTO"
           ;;
         status)
-          ${gaming} status
+          ${boost} status
           ;;
       esac
     ''}
@@ -991,12 +1034,12 @@ let
 
 in
 {
-  systemd.services.gaming-power = lib.mkIf onVerse {
-    description = "Monitor plugged-in Steam games and manage the L0 power budget";
+  systemd.services.power-boost = lib.mkIf onVerse {
+    description = "Manage adaptive L0 Boost for manual and Steam workloads";
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
-      ExecStart = gaming;
-      ExecStopPost = "${gaming} stop";
+      ExecStart = boost;
+      ExecStopPost = "${boost} stop";
       Restart = "on-failure";
       RestartSec = 3;
       NoNewPrivileges = true;

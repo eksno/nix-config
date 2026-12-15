@@ -10,6 +10,7 @@
     "pulseaudio",
     "custom/bluetooth",
     "custom/network",
+    "custom/cooling",
     "custom/battery"
   ],
   "hyprland/workspaces": {
@@ -77,6 +78,13 @@
     "return-type": "json",
     "tooltip": true,
     "on-click": "kitty --title nmtui nmtui"
+  },
+  "custom/cooling": {
+    "exec-if": "test $(hostname) = verse",
+    "exec": "~/.config/waybar/scripts/cooling.py",
+    "return-type": "json",
+    "restart-interval": 5,
+    "tooltip": true
   },
   "custom/battery": {
     "exec": "~/.config/waybar/scripts/battery.sh",

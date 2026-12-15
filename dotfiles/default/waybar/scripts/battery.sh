@@ -66,6 +66,27 @@ while true; do
   fi
 
   lname="L$level"
+  detail=""
+  if [ -r /run/power-mode/bias-current ] && IFS='|' read -r selection bias why < /run/power-mode/bias-current; then
+    case "$bias" in
+      cpu) label=CPU ;;
+      gpu) label=GPU ;;
+      *) label=Balanced ;;
+    esac
+    if [ "$selection" = auto ]; then
+      lname="$lname · Auto $label"
+    else
+      lname="$lname · $label"
+    fi
+    detail="\n$why"
+    if [ -e /run/power-mode/boost-paused ]; then
+      lname="$lname · Paused"
+      detail="$detail\nBoost paused · Check power-mode status"
+    elif [ -e /run/power-mode/boost-active ]; then
+      lname="$lname · Boost"
+      detail="$detail\nBoost active · Adaptive shared power"
+    fi
+  fi
 
   # Battery icon + direction arrow
   if [ "$status" = "Charging" ]; then
@@ -99,7 +120,7 @@ while true; do
   text="${text} ${lname}"
 
   avg_secs=$(awk "BEGIN { printf \"%.0f\", ${#SAMPLES[@]} * 0.5 }")
-  tooltip="Battery: ${capacity}%\\nPower: ${avg_w}W (${avg_secs}s avg)\\nStatus: ${status}\\nPower Mode: ${lname}\\nEstimate: ${time_str:-N/A}"
+  tooltip="Battery: ${capacity}%\\nPower: ${avg_w}W (${avg_secs}s avg)\\nStatus: ${status}\\nPower Mode: ${lname}${detail}\\nEstimate: ${time_str:-N/A}"
 
   printf '{"text": "%s %s", "tooltip": "%s", "class": "%s", "percentage": %d}\n' \
     "$icon" "$text" "$tooltip" "$class" "$capacity"

@@ -68,43 +68,78 @@ Run the policy tests from this directory:
 python3 -m unittest -v test_policy.py
 ```
 
-## Gaming on verse
+## Power bias on verse
 
-At L0 on AC power, the gaming-power service watches for populated Steam app
-scopes. This includes non-game Steam apps using the same scope naming scheme.
-The Steam client alone does not trigger it. Games launched outside Steam
-without a matching scope keep the normal profile.
+Use `power-mode bias` to see the current choice and the reason. An explicit
+preference survives level changes and reboots. It applies at L0 through L9.
 
-Once the fan is running, the service caps CPU frequencies at 3.2 GHz, leaving
-slower cores at their hardware maximum. It can raise the package limits from
-28/30 W to 32/40 W sustained/burst. The higher sustained limit exceeds the
-Zenbook's advertised 28 W rating. Unplugging, closing the last Steam app or
-stopping the service restores normal L0. Selecting L1–L9 applies that level.
+| Command | Effect |
+| --- | --- |
+| `power-mode bias cpu` | Leave CPU limits alone and halve available GPU frequency headroom. |
+| `power-mode bias gpu` | Leave GPU limits alone and keep roughly 65% of CPU frequency headroom. |
+| `power-mode bias balanced` | Use the selected level's original limits. |
+| `power-mode bias auto` | Choose dynamically from measured demand. This is the default. |
 
-Check `power-mode status` and `journalctl -fu gaming-power`. While active, the
-service checks cooling and limits every second and logs a sample every 30
-seconds. It restores L0 and pauses until all Steam apps exit on a missing
+At L0, GPU bias caps the CPU at 3.2 GHz and CPU bias caps the integrated GPU
+at 1,500 MHz. Slower cores retain their lower maximum. Actual power allocation
+depends on the workload. Bias never changes the package budget.
+
+Auto samples CPU busy time, Intel render and compute engine utilization and
+package energy every second. Its exponential moving average has a four-second
+half-life. With at least 80% of the sustained package budget in use, it prefers
+the GPU at 72% GPU utilization and 0.6 busy CPU cores or more. It prefers the
+CPU at two busy cores or more with GPU utilization at or below 20%. Lower
+release thresholds keep a useful preference when load eases. A change requires
+four seconds of consistent demand and a 12-second hold since the previous
+switch. Missing counters fall back to balanced. App names do not select bias.
+
+Waybar shows the power level, bias, and whether Boost is active. Hover over
+the battery for the reason, average CPU and GPU load and package power. The
+separate cooling indicator shows CPU package temperature and flags hot
+components, fan problems, missing sensors and recent CPU throttling. Hover for
+details. Cooling status remains available when Boost is off.
+
+## Boost on verse
+
+Boost controls the shared sustained and burst power limits independently of
+bias. It requires a connected charger, L0 and a running fan. The 32 W sustained
+limit exceeds the Zenbook's advertised 28 W rating. Firmware protections stay on.
+
+| Command | Effect |
+| --- | --- |
+| `power-mode boost` | Show the current request, limits and cooling status. |
+| `power-mode boost on` | Temporarily request L0 and Boost for any workload while plugged in. |
+| `power-mode boost off` | Restore the normal policy and disable automatic Boost. |
+| `power-mode boost toggle` | Turn off an active or manually requested Boost, or turn it on. |
+| `power-mode boost auto` | Return to automatic Steam activation on plugged-in L0. |
+
+Unplugging restores the normal level, including battery rules. Plugging back
+in resumes a manual request. Selecting a level ends a manual Boost request.
+A reboot resets Boost to auto. Steam app scopes can include non-game apps.
+The Steam client alone does not trigger Boost.
+
+Check `power-mode status` and `journalctl -fu power-boost`. Boost checks
+cooling every second and logs every 30 seconds while active. A missing
 sensor, package temperature of 92°C or higher, fan speed below 1,000 RPM,
-thermal throttling or unexpected changes to the limits. These are conservative
-local cutoffs. Firmware protections remain enabled.
+thermal throttling or unexpected power limit change pauses Boost.
 
 ### Temperature control and desktop alerts
 
-The gaming monitor checks CPU package temperature once per second. It applies
+The boost monitor checks CPU package temperature once per second. It applies
 the matching ceiling on the first reading, including jumps across several
-thresholds. The CPU cap stays at 3.2 GHz while gaming mode is active.
+thresholds. Bias remains independently selectable throughout.
 
 | Temperature reached | Sustained limit | Burst limit | Desktop alert |
 | --- | ---: | ---: | --- |
-| Start below 86°C | 32 W | 40 W | Gaming mode on |
+| Start below 86°C | 32 W | 40 W | Boost on |
 | 86°C | 32 W | 36 W | Burst reduced |
-| 88°C | 31 W | 34 W | Gaming power reduced |
+| 88°C | 31 W | 34 W | Boost power reduced |
 | 90°C | 30 W | 32 W | Near cutoff |
-| 92°C | Normal L0 | Normal L0 | Gaming mode paused |
+| 92°C | Normal L0 | Normal L0 | Boost paused |
 
 Each 30 consecutive readings at or below 85°C restores one step. Warmer
-readings reset that timer. A safety pause still requires closing all Steam
-apps. The 92°C cutoff pauses the gaming profile, leaving the laptop running.
+readings reset that timer. After a safety pause, let the laptop cool. Close active Steam
+apps, or turn manual Boost off before requesting it again. The 92°C cutoff pauses the boost profile, leaving the laptop running.
 
 The desktop watchdog shows the latest change in a single notification slot.
 Warnings at 90°C and safety pauses use critical urgency. If notifications

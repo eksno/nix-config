@@ -13,6 +13,8 @@ Usage: power-mode <level|command> [arguments]
 
 Commands:
   0–9                   Select a manual level (L0: performance, L9: power saving)
+  bias [choice]         Choose cpu, balanced or gpu at any power level on verse
+  boost [action]        Show or control adaptive Boost on verse (on/off/auto/toggle)
   status                Show battery, hardware settings, and the active level's source
   configure [rules]     Configure thresholds; omit rules for a guided text prompt
   config                Print the current threshold list
@@ -81,6 +83,34 @@ Help:
   -h and --help show help without sudo or hardware changes.
 """
 HELP = {
+    "bias": """Control the CPU and integrated GPU preference on verse.
+
+Usage: power-mode bias [cpu|balanced|gpu|auto|status]
+
+  cpu       Limit GPU frequency to leave more room for CPU work.
+  balanced  Use the current level's original frequency limits.
+  gpu       Limit CPU frequency to leave more room for graphics.
+  auto      Follow measured CPU and GPU demand at any level (default).
+  status    Show the current preference (default).
+
+The preference survives reboot and level changes. It leaves the power budget alone.
+""",
+    "boost": """Control adaptive Boost on verse.
+
+Usage: power-mode boost [status|toggle|on|off|auto]
+
+  status   Show the selection, active limits and cooling status (default).
+  toggle   Turn Boost off if active or manually requested, otherwise turn it on.
+  on       Temporarily select L0 and enable Boost for any workload.
+  off      Restore the usual level and disable Steam activation.
+  auto     Follow Steam apps again (default after reboot).
+
+Boost runs on L0 while plugged in with a running fan. Unplugging restores
+your normal power policy. Plugging back in resumes a manual request.
+Boost raises the shared power limits. Choose CPU or GPU bias separately.
+Cooling safeguards apply to every bias.
+Selecting a level ends manual Boost. Rebooting resets Boost to auto.
+""",
     "configure": CONFIGURE_HELP,
     "config": """Print the current threshold list.
 
@@ -204,6 +234,12 @@ def dispatch(args, executable):
             policy.parse_rules(values[0])
         except ValueError as exc:
             return error(f"Cannot save configuration: {exc}\nYour configuration is unchanged.")
+    elif command == "bias" and (not values or (
+            len(values) == 1 and values[0] in ("cpu", "balanced", "gpu", "auto", "status"))):
+        pass
+    elif command == "boost" and (not values or (
+            len(values) == 1 and values[0] in ("on", "off", "auto", "status", "toggle"))):
+        pass
     elif command == "config" and not values:
         print(policy.read_rules()[0])
         return 0
