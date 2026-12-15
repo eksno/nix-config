@@ -67,3 +67,23 @@ Run the policy tests from this directory:
 ```sh
 python3 -m unittest -v test_policy.py
 ```
+
+## Gaming on verse
+
+At L0 on AC power, the gaming-power service watches for populated Steam app
+scopes. This includes non-game Steam apps using the same scope naming scheme.
+The Steam client alone does not trigger it. Games launched outside Steam
+without a matching scope keep the normal profile.
+
+Once the fan is running, the service caps CPU frequencies at 3.2 GHz, leaving
+slower cores at their hardware maximum. It raises the package limits from
+28/30 W to 32/40 W sustained/burst. The higher sustained limit exceeds the
+Zenbook's advertised 28 W rating. Unplugging, closing the last Steam app or
+stopping the service restores normal L0. Selecting L1–L9 applies that level.
+
+Check `power-mode status` and `journalctl -fu gaming-power`. While active, the
+service checks cooling and limits every second and logs a sample every 30
+seconds. It restores L0 and pauses until all Steam apps exit on a missing
+sensor, package temperature of 92°C or higher, fan speed below 1,000 RPM,
+thermal throttling or unexpected changes to the limits. These are conservative
+local cutoffs. Firmware protections remain enabled.

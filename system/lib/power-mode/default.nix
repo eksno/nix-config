@@ -1,6 +1,8 @@
 { config, pkgs, lib, ... }:
 
 let
+  onVerse = config.networking.hostName == "verse";
+  gaming = "${pkgs.python3}/bin/python3 -I -u ${./gaming.py}";
   power-policy = pkgs.runCommand "power-mode-policy" {} ''
     mkdir -p $out
     cp ${./policy.py} $out/policy.py
@@ -883,6 +885,21 @@ let
       shift
     fi
 
+    ${lib.optionalString onVerse ''
+      case "''${1:-}" in
+        [0-9]|calibrate|stretch)
+          ${gaming} before-level
+          ;;
+        status)
+          if [ -e /run/power-mode/gaming-active ]; then
+            echo "Gaming active (3.2 GHz, 32 W sustained, 40 W burst)"
+          elif [ -e /run/power-mode/gaming-paused ]; then
+            echo "Gaming paused until Steam apps exit. Check journalctl -u gaming-power."
+          fi
+          ;;
+      esac
+    ''}
+
     case "''${1:-}" in
       [0-9])       apply_level "$1"; show_status settle ;;
       calibrate) run_calibrate ;;
@@ -977,6 +994,19 @@ let
 
 in
 {
+  systemd.services.gaming-power = lib.mkIf onVerse {
+    description = "Monitor plugged-in Steam games and manage the L0 power budget";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      ExecStart = gaming;
+      ExecStopPost = "${gaming} stop";
+      Restart = "on-failure";
+      RestartSec = 3;
+      NoNewPrivileges = true;
+      ProtectHome = true;
+    };
+  };
+
   powerManagement.powertop.enable = true;
 
   # Counteract powertop's blanket USB autosuspend on the Bluetooth radio.
