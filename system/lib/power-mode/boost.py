@@ -1,7 +1,6 @@
 """Verse's plugged-in adaptive Boost profile. All transitions share power-mode's lock."""
 import fcntl
 import json
-import re
 import sys
 import time
 from pathlib import Path
@@ -24,7 +23,7 @@ CPU = Path("/sys/devices/system/cpu")
 RAPL = Path("/sys/class/powercap/intel-rapl:0")
 PL1 = RAPL / "constraint_0_power_limit_uw"
 PL2 = RAPL / "constraint_1_power_limit_uw"
-GROUPS = Path("/sys/fs/cgroup/user.slice")
+GUARD = RUN / "thermal-limits"
 HWMON = Path("/sys/class/hwmon")
 
 WARM = 86
@@ -57,23 +56,8 @@ def number(path):
     return int(path.read_text())
 
 
-def playing():
-    for scope in GROUPS.glob("user-*.slice/user@*.service/app.slice/app-steam-app*.scope"):
-        if re.fullmatch(r"app-steam-app[1-9][0-9]*-[0-9]+\.scope", scope.name):
-            try:
-                if "populated 1" in (scope / "cgroup.events").read_text().splitlines():
-                    return True
-            except FileNotFoundError:
-                continue
-    return False
-
-
 def mode():
     return MODE.read_text().strip() if MODE.exists() else "auto"
-
-
-def requested(choice):
-    return choice == "on" or (choice == "auto" and playing())
 
 
 def select(action):
@@ -86,15 +70,15 @@ def select(action):
         MODE.unlink(missing_ok=True)
     else:
         MODE.write_text(action + "\n")
-    if not requested(action):
+    if action != "on":
         restore("Automatic detection resumed." if action == "auto" else "Turned off manually.")
-        if not playing():
+        if action == "off":
             BLOCKED.unlink(missing_ok=True)
 
 
 def reset_hint():
-    if playing():
-        return "Close all Steam apps before retrying."
+    if mode() == "auto":
+        return "Waiting for a minute of cool, light demand."
     return "After cooling, run power-mode boost off, then on."
 
 
@@ -105,6 +89,16 @@ def sensor(driver, attr):
     raise OSError(f"Missing {driver} sensor")
 
 
+def check_disk():
+    for dev in HWMON.glob("hwmon*"):
+        if (dev / "name").read_text().strip() == "nvme":
+            temp = number(dev / "temp1_input")
+            if number(dev / "temp1_alarm") or temp >= number(dev / "temp1_max"):
+                raise SafetyPause(f"SSD temperature alarm at {temp/1000:.0f}°C.")
+            return
+    raise SafetyPause("SSD temperature unavailable.")
+
+
 def health():
     temp = sensor("coretemp", "temp1_input") / 1000
     rpm = sensor("asus", "fan1_input")
@@ -112,7 +106,8 @@ def health():
     gt = next(DRM.glob("card*/gt/gt0"), None)
     if not gt:
         raise OSError("Missing GPU sensors")
-    hot = number(gt / "throttle_reason_thermal") or number(gt / "throttle_reason_prochot")
+    hot = number(gt / "throttle_reason_thermal")
+    platform_hot = number(gt / "throttle_reason_prochot")
     if temp >= CUTOFF:
         raise SafetyPause(f"CPU reached {temp:g}°C. Let the laptop cool.")
     if temp <= 0:
@@ -121,6 +116,9 @@ def health():
         raise SafetyPause("The GPU reported a thermal alarm.")
     if rpm < 1000 and ACTIVE.exists():
         raise SafetyPause(f"Fan speed dropped to {rpm:,} RPM.")
+    if platform_hot:
+        raise SafetyPause("The platform reported a thermal alarm.")
+    check_disk()
     return temp, rpm, trips
 
 
@@ -185,7 +183,7 @@ class AutoBias:
     def tick(self):
         choice = bias_choice()
         level = number(LEVEL) if LEVEL.exists() else None
-        if choice != "auto" or level is None:
+        if (choice != "auto" and mode() != "auto") or level is None:
             if self.counters:
                 self.reset()
             actual = choice if level is not None else "balanced"
@@ -196,6 +194,7 @@ class AutoBias:
             self.reset()
             self.level = level
         if time.monotonic() < self.retry:
+            apply_bias("balanced" if choice == "auto" else choice)
             return
         try:
             if not self.counters:
@@ -211,8 +210,12 @@ class AutoBias:
             self.reset()
             self.retry = time.monotonic() + 30
             pick, why = "balanced", "Workload counters unavailable"
+        if choice != "auto":
+            pick = choice
+            why = "Selected manually | " + why
         apply_bias(pick)
-        publish("auto", pick, why)
+        publish(choice, pick, why)
+        return self.selector.mean
 
 
 def bias_ceiling(bias, maximum, minimum):
@@ -228,11 +231,62 @@ def bias_ceiling(bias, maximum, minimum):
     return maximum
 
 
-def apply_bias(choice):
+def thermal_limits():
+    if not GUARD.exists():
+        return 0, 0
+    cpu, gpu = GUARD.read_text().split()
+    return int(cpu), int(gpu)
+
+
+class ThermalGuard:
+    """Apply independent, downward-only clock limits while preserving the chosen bias."""
+    def __init__(self):
+        self.cpu, self.gpu = thermal_limits()
+        self.cpu_cool = self.gpu_cool = 0
+        self.trips = None
+
+    def sample(self, core, gpu_alarm, trips):
+        throttled = self.trips is not None and trips > self.trips
+        self.trips = trips
+        self.cpu_cool = self.cpu_cool + 1 if core <= 82 and not throttled else 0
+        self.gpu_cool = 0 if gpu_alarm else self.gpu_cool + 1
+        if core >= 90 or throttled:
+            self.cpu = 2800000
+        elif core >= 88 and not self.cpu:
+            self.cpu = 3200000
+        elif self.cpu_cool >= 30:
+            self.cpu = 0
+        if gpu_alarm:
+            self.gpu = 1200
+        elif self.gpu_cool >= 30:
+            self.gpu = 0
+        if (self.cpu, self.gpu) != thermal_limits():
+            if self.cpu or self.gpu:
+                tmp = GUARD.with_suffix(".tmp")
+                tmp.write_text(f"{self.cpu} {self.gpu}\n")
+                tmp.replace(GUARD)
+            else:
+                GUARD.unlink(missing_ok=True)
+            print(f"Cooling limits · CPU {self.cpu} kHz · GPU {self.gpu} MHz · hottest core {core:g}°C")
+
+    def tick(self):
+        chip = next((hw for hw in HWMON.glob("hwmon*")
+                     if (hw / "name").read_text().strip() == "coretemp"), None)
+        gt = next(DRM.glob("card*/gt/gt0"), None)
+        if not chip or not gt:
+            raise OSError("Missing thermal sensors")
+        core = max(number(p) for p in chip.glob("temp*_input") if p.name != "temp1_input") / 1000
+        self.sample(core, number(gt / "throttle_reason_thermal"),
+                    number(CPU / "cpu0/thermal_throttle/package_throttle_count"))
+
+
+def apply_bias(choice, *, clear=False):
     """Snapshot only the clocks being lowered. Drop the snapshot before a level change."""
+    cpu_cap, gpu_cap = (0, 0) if clear else thermal_limits()
+    key = [choice, cpu_cap, gpu_cap]
     if BASE.exists():
         saved = json.loads(BASE.read_text())
-        if saved["choice"] == choice:
+        if saved["choice"] == key:
             return
         for name, value in saved["limits"].items():
             if name == "gpu":
@@ -243,30 +297,32 @@ def apply_bias(choice):
                 path = CPU / "cpufreq" / name / "scaling_max_freq"
             write(path, value)
         BASE.unlink()
-    if choice == "balanced":
+    if choice == "balanced" and not (cpu_cap or gpu_cap):
         return
     changes = {}
-    if choice == "gpu":
+    if choice == "gpu" or cpu_cap:
         policies = sorted((CPU / "cpufreq").glob("policy[0-9]*"))
         if not policies:
             raise OSError("No CPU policies")
         maximum = number(CPU / "cpu0/cpufreq/scaling_max_freq")
-        limit = bias_ceiling(choice, maximum, 800000)
+        limit = bias_ceiling("gpu", maximum, 800000) if choice == "gpu" else maximum
+        limit = min(limit, cpu_cap or limit)
         for policy in policies:
             path = policy / "scaling_max_freq"
             old = number(path)
             if old > limit:
                 changes[policy.name] = (path, old, limit)
-    elif choice == "cpu":
+    if choice == "cpu" or gpu_cap:
         gt = next(DRM.glob("card*/gt/gt0"), None)
         if gt is None:
             raise OSError("No integrated GPU controls")
         path = gt / "rps_max_freq_mhz"
         old = number(path)
-        changes["gpu"] = (path, old, bias_ceiling(choice, old, number(gt / "rps_min_freq_mhz")))
-    else:
-        raise ValueError("Expected cpu, balanced or gpu")
-    snapshot = {"choice": choice, "limits": {k: v[1] for k, v in changes.items()}}
+        floor = number(gt / "rps_min_freq_mhz")
+        limit = bias_ceiling("cpu", old, floor) if choice == "cpu" else old
+        limit = min(limit, max(floor, gpu_cap)) if gpu_cap else limit
+        changes["gpu"] = (path, old, limit)
+    snapshot = {"choice": key, "limits": {k: v[1] for k, v in changes.items()}}
     tmp = BASE.with_suffix(".tmp")
     tmp.write_text(json.dumps(snapshot))
     tmp.replace(BASE)
@@ -275,7 +331,7 @@ def apply_bias(choice):
             if old != limit:
                 write(path, limit)
     except OSError:
-        apply_bias("balanced")
+        apply_bias("balanced", clear=True)
         raise
     print(f"Power bias set to {choice.upper()}")
 
@@ -344,6 +400,11 @@ def announce_budget(previous, step, temp):
 def status():
     bias_status()
     choice = mode()
+    cpu_cap, gpu_cap = thermal_limits()
+    if cpu_cap:
+        print(f"  CPU cooling limit · {cpu_cap / 1e6:g} GHz")
+    if gpu_cap:
+        print(f"  GPU cooling limit · {gpu_cap} MHz")
     print(f"Boost · {choice.upper()}")
     if BLOCKED.exists():
         print("  Paused ·", BLOCKED.read_text().strip() or "Cooling check failed.")
@@ -360,13 +421,13 @@ def status():
         except (OSError, ValueError):
             print("  Check cooling · See journalctl -u power-boost")
     elif choice == "off":
-        print("  Disabled · Run power-mode boost auto to restore Steam detection.")
+        print("  Disabled · Run power-mode boost auto to restore demand detection.")
     elif not AC.exists() or not number(AC):
         print("  Waiting · Plug in the charger to enable Boost.")
     elif not LEVEL.exists() or number(LEVEL) != 0:
         print("  Waiting for L0 · Use power-mode boost on for temporary L0.")
-    elif not requested(choice):
-        print("  Ready · Starts when a Steam app launches.")
+    elif choice == "auto":
+        print("  Ready · Starts after 8 high-demand samples at 82°C or cooler.")
     else:
         print("  Waiting for the fan and L0 power limits.")
     print(f"  Sustained/burst · {WARM}°C → 32/36 W · {HOT}°C → 31/34 W · {NEAR_LIMIT}°C → 30/32 W")
@@ -378,28 +439,48 @@ class Monitor:
     def __init__(self):
         self.trips = None
         self.report_at = 0
+        self.demand = demand.BoostDemand()
+        self.recovery = 0
 
-    def tick(self):
+    def tick(self, mean=None):
         try:
             choice = mode()
-            if not requested(choice):
-                if BLOCKED.exists() and not playing():
-                    BLOCKED.unlink()
-                restore("Last Steam app closed. Normal L0 limits restored." if choice == "auto"
-                        else "Turned off manually.")
+            if choice != "auto":
+                self.demand.update(None)
+            if choice == "off":
+                restore("Turned off manually.")
                 return
             if BLOCKED.exists():
                 restore()
+                self.demand.update(None)
+                if choice == "auto":
+                    temp, rpm, trips = health()
+                    safe = (mean is not None and mean[2] < 22 and temp <= 82
+                            and self.trips == trips and not any(thermal_limits()))
+                    self.trips = trips
+                    self.recovery = self.recovery + 1 if safe else 0
+                    if self.recovery >= 60:
+                        BLOCKED.unlink()
+                        self.recovery = 0
+                        notice("Boost ready", "Cooling recovered. Waiting for sustained demand.")
                 return
             if not LEVEL.exists() or number(LEVEL) != 0:
+                self.demand.update(None)
                 restore("Power level changed. Boost requires L0.")
                 return
             if not number(AC):
+                self.demand.update(None)
                 restore("Running on battery. Plug in to resume on L0.")
+                return
+            if choice == "auto" and not self.demand.update(mean):
+                restore("Demand eased." if mean is not None else "Waiting for workload counters.")
                 return
             temp, rpm, trips = health()
             activating = not ACTIVE.exists()
             if activating:
+                if choice == "auto" and (temp > 82 or any(thermal_limits())):
+                    self.demand.update(None)
+                    return
                 # Wait for the normal profile to be applied at boot.
                 if rpm < 1000 or (number(PL1), number(PL2)) != (28000000, 30000000):
                     return
@@ -429,6 +510,9 @@ class Monitor:
                 print(f"Boost health {temp} C, {rpm} RPM, thermal count {trips}")
                 self.report_at = time.monotonic() + 30
         except (OSError, ValueError) as error:
+            self.recovery = 0
+            if BLOCKED.exists() and not ACTIVE.exists():
+                return
             print(f"Boost paused — {error}")
             reason = str(error) if isinstance(error, SafetyPause) else "Power or sensor check failed."
             try:
@@ -455,7 +539,7 @@ def main():
         return
     if sys.argv[1:] == ["wait"]:
         for _ in range(35):
-            if (ACTIVE.exists() or BLOCKED.exists() or not requested(mode())
+            if (ACTIVE.exists() or BLOCKED.exists() or mode() != "on"
                     or not AC.exists() or not number(AC) or number(LEVEL) != 0):
                 break
             time.sleep(0.1)
@@ -465,7 +549,7 @@ def main():
         return
     if sys.argv[1:2] == ["before-level"]:
         # power-mode already holds the lock.
-        apply_bias("balanced")
+        apply_bias("balanced", clear=True)
         target = sys.argv[2]
         if sys.argv[3:] == ["0"] and (target.isdigit() or target == "stretch") and mode() == "on":
             # An explicit level selection supersedes a temporary Boost request.
@@ -475,24 +559,36 @@ def main():
         return
     monitor = Monitor()
     automatic = AutoBias()
+    guard = ThermalGuard()
     with (RUN / "lock").open("a") as lock:
         while True:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
                 if sys.argv[1:] == ["stop"]:
                     restore("Monitoring stopped. Normal L0 limits restored.")
-                    apply_bias("balanced")
+                    apply_bias("balanced", clear=True)
+                    GUARD.unlink(missing_ok=True)
                     DISPLAY.unlink(missing_ok=True)
                     return
-                monitor.tick()
+                mean = None
                 try:
-                    automatic.tick()
+                    guard.tick()
+                    mean = automatic.tick()
                 except (OSError, ValueError) as error:
                     # A bias failure must leave package monitoring operational.
                     print(f"Bias unavailable — {error}")
                     automatic.reset()
+                    monitor.recovery = 0
+                    monitor.demand.update(None)
+                    if ACTIVE.exists():
+                        restore("Thermal controls unavailable.")
+                    if mode() != "off" and not BLOCKED.exists():
+                        BLOCKED.write_text("Thermal controls unavailable.\n")
+                        notice("Boost paused", "Thermal controls unavailable.", "critical")
                     apply_bias("balanced")
-                    publish(bias_choice(), "balanced", "Could not apply frequency limits")
+                    publish(bias_choice(), "balanced", "Could not verify clocks or sensors")
+                else:
+                    monitor.tick(mean)
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
             time.sleep(1)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Waybar thermal summary for verse. Read-only and independent of Boost."""
+from collections import deque
 import json
 import signal
 from pathlib import Path
@@ -33,15 +34,17 @@ def sensors():
     return dict(cpu=value("coretemp", "temp1_input"), fan=value("asus", "fan1_input"),
                 disk=value("nvme", "temp1_input"), disk_max=value("nvme", "temp1_max"),
                 disk_alarm=value("nvme", "temp1_alarm"), trips=read(THROTTLE),
+                duration=read(THROTTLE.with_name("package_throttle_total_time_ms")),
                 gpu=any(flags) if flags and None not in flags else None)
 
 
 class Cooling:
     def __init__(self):
         self.last = None
-        self.throttled_at = None
+        self.duration = None
+        self.history = deque()
 
-    def summary(self, now, cpu, fan, disk, disk_max, disk_alarm, trips, gpu):
+    def summary(self, now, cpu, fan, disk, disk_max, disk_alarm, trips, gpu, duration=None):
         alarms, warnings = [], []
         if cpu is None or cpu <= 0:
             label = "CPU ?"
@@ -66,14 +69,33 @@ class Cooling:
             warnings.append(("SSD ?", "SSD temperature unavailable"))
         if trips is None:
             warnings.append(("CPU ?", "CPU throttling counter unavailable"))
-        elif self.last is not None and trips > self.last:
-            self.throttled_at = now
-        self.last = trips
-        if self.throttled_at is not None and now - self.throttled_at < 30:
-            age = int(now - self.throttled_at)
-            warnings.append(("CPU throttled", f"CPU thermal throttling detected {age}s ago"))
+        if self.last is not None and trips is not None:
+            count = max(0, trips - self.last)
+            ms = max(0, duration - self.duration) if None not in (duration, self.duration) else 0
+            if count or ms:
+                self.history.append((now, count, ms))
+        self.last, self.duration = trips, duration
+        while self.history and now - self.history[0][0] >= 60:
+            self.history.popleft()
+        recent = [row for row in self.history if now - row[0] < 5]
+        if len(recent) >= 3 or sum(row[2] for row in recent) >= 250:
+            warnings.append(("CPU throttling", "Repeated or sustained throttling in the last 5s"))
         issues = alarms + warnings
         details = [message for _, message in issues] or ["Cooling normal"]
+        if self.history:
+            elapsed = int(now - self.history[-1][0])
+            total = sum(row[2] for row in self.history)
+            measured = f"{total} ms total · " if duration is not None else ""
+            details.append(f"CPU throttling (last minute) · {measured}last event {elapsed}s ago")
+        guard = Path("/run/power-mode/thermal-limits")
+        try:
+            limits = guard.read_text().split()
+            if limits[0] != "0":
+                details.append(f"Cooling CPU · {int(limits[0]) / 1e6:g} GHz ceiling")
+            if limits[1] != "0":
+                details.append("Cooling GPU · 1,200 MHz ceiling")
+        except (OSError, ValueError, IndexError):
+            pass
         details += [f"CPU package · {label}" if cpu else "CPU package · unavailable",
                     f"Fan · {fan:,} RPM" if fan is not None else "Fan · unavailable",
                     f"SSD · {disk / 1000:.0f}°C" if disk is not None else "SSD · unavailable"]

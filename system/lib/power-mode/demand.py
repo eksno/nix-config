@@ -97,3 +97,23 @@ class Selector:
         else:
             reason = "Mixed demand"
         return self.current, f"{reason} | CPU {cpu:.1f} cores | GPU {gpu:.0%} | {watts:.1f} W ({pressure:.0%})"
+
+
+class BoostDemand:
+    """Use watts relative to ordinary L0, so raising PL1 cannot cancel its own request."""
+    def __init__(self):
+        self.high = self.low = 0
+        self.wanted = False
+
+    def update(self, mean):
+        if mean is None:
+            self.__init__()
+            return False
+        cpu, gpu, watts, _ = mean
+        self.high = self.high + 1 if watts >= 25.2 and (cpu >= 1.75 or gpu >= .70) else 0
+        self.low = self.low + 1 if watts < 22 or (cpu < 1.25 and gpu < .45) else 0
+        if self.high >= 8:
+            self.wanted = True
+        if self.low >= 15:
+            self.wanted = False
+        return self.wanted

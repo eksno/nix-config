@@ -111,12 +111,32 @@ limit exceeds the Zenbook's advertised 28 W rating. Firmware protections stay on
 | `power-mode boost on` | Temporarily request L0 and Boost for any workload while plugged in. |
 | `power-mode boost off` | Restore the normal policy and disable automatic Boost. |
 | `power-mode boost toggle` | Turn off an active or manually requested Boost, or turn it on. |
-| `power-mode boost auto` | Return to automatic Steam activation on plugged-in L0. |
+| `power-mode boost auto` | Follow sustained demand on plugged-in L0. |
 
 Unplugging restores the normal level, including battery rules. Plugging back
 in resumes a manual request. Selecting a level ends a manual Boost request.
-A reboot resets Boost to auto. Steam app scopes can include non-game apps.
-The Steam client alone does not trigger Boost.
+A reboot resets Boost to auto. It uses the same four-second half-life as
+automatic bias, even when you pin a bias manually. Boost starts after eight
+consecutive samples at 25.2 W or above with at least 1.75 busy CPU cores or
+70% GPU activity. Starting requires package temperature at or below 82°C,
+no active cooling limits and a running fan. It stops after 15 samples below
+22 W or with both CPU below 1.25 cores and GPU below 45%. App names play no
+role. Loss of workload telemetry cancels automatic Boost.
+
+### Component cooling
+
+Across all levels, the hottest CPU core reaching 88°C temporarily limits CPU
+speed to 3.2 GHz. At 90°C or a new package throttle event the ceiling drops
+to 2.8 GHz. It clears after 30 consecutive readings at or below 82°C without
+new throttle events. An Intel GPU thermal alarm limits the integrated GPU to
+1,200 MHz until 30 alarm-free readings. The driver exposes an alarm and no
+separate GPU temperature. These ceilings can only tighten the selected
+level and bias. An SSD alarm or its reported high temperature limit blocks
+extra package power. The service does not change storage settings.
+
+Waybar keeps brief throttling events in the tooltip for 60 seconds. It
+shows a throttle warning for 250 ms of accumulated throttling or three
+affected samples in five seconds. Current temperature alarms are immediate.
 
 Check `power-mode status` and `journalctl -fu power-boost`. Boost checks
 cooling every second and logs every 30 seconds while active. A missing
@@ -138,8 +158,7 @@ thresholds. Bias remains independently selectable throughout.
 | 92°C | Normal L0 | Normal L0 | Boost paused |
 
 Each 30 consecutive readings at or below 85°C restores one step. Warmer
-readings reset that timer. After a safety pause, let the laptop cool. Close active Steam
-apps, or turn manual Boost off before requesting it again. The 92°C cutoff pauses the boost profile, leaving the laptop running.
+readings reset that timer. Automatic Boost rearms after 60 cool, light-load readings following a safety pause. For manual Boost, let the laptop cool and turn Boost off before requesting it again. The 92°C cutoff pauses the boost profile, leaving the laptop running.
 
 The desktop watchdog shows the latest change in a single notification slot.
 Warnings at 90°C and safety pauses use critical urgency. If notifications

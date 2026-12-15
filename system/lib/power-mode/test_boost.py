@@ -12,7 +12,7 @@ class BoostTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         paths = {key: root / key for key in
-                 ("DISPLAY", "MODE", "BIAS", "BASE", "DRM", "ACTIVE", "BLOCKED", "LEVEL", "AC", "CPU", "PL1", "PL2", "GROUPS")}
+                 ("DISPLAY", "MODE", "BIAS", "BASE", "DRM", "ACTIVE", "BLOCKED", "LEVEL", "AC", "CPU", "PL1", "PL2", "GUARD")}
         replacements = patch.multiple(boost, **paths)
         replacements.start()
         self.addCleanup(replacements.stop)
@@ -20,9 +20,7 @@ class BoostTest(unittest.TestCase):
         sensor = patch.object(boost, "health", return_value=(75, 5000, 1))
         self.health = sensor.start()
         self.addCleanup(sensor.stop)
-        self.events = boost.GROUPS / "user-1000.slice/user@1000.service/app.slice/app-steam-app1384160-123.scope/cgroup.events"
-        self.events.parent.mkdir(parents=True)
-        self.events.write_text("populated 1\nfrozen 0\n")
+        boost.MODE.write_text("on")
         self.caps = []
         for i, freq in enumerate((4500000, 3800000, 2500000)):
             policy = boost.CPU / "cpufreq" / f"policy{i}"
@@ -50,7 +48,7 @@ class BoostTest(unittest.TestCase):
             boost.AC.write_text(str(ac))
             self.monitor.tick()
             self.check(bool(ac))
-        self.events.write_text("populated 0\n")
+        boost.select("off")
         self.monitor.tick()
         self.check(False)
 
@@ -71,9 +69,9 @@ class BoostTest(unittest.TestCase):
         self.health.side_effect = None
         self.monitor.tick()
         self.check(False)
-        self.events.write_text("populated 0")
+        boost.select("off")
         self.monitor.tick()
-        self.events.write_text("populated 1")
+        boost.select("on")
         self.monitor.tick()
         self.check(True)
 
@@ -168,9 +166,9 @@ class BoostTest(unittest.TestCase):
         self.check(False)
         boost.AC.write_text("1")
         self.sample(76)
-        self.events.write_text("populated 0")
+        boost.select("off")
         self.monitor.tick()
-        self.assertIn("closed", notify.call_args.args[1])
+        self.assertIn("manually", notify.call_args.args[1])
         self.check(False)
 
     def test_cooling_write_failure_pauses_and_restores(self):
@@ -193,7 +191,7 @@ class BoostTest(unittest.TestCase):
         maximum = gt / "rps_max_freq_mhz"
         maximum.write_text("2250")
         (gt / "rps_min_freq_mhz").write_text("800")
-        self.events.write_text("populated 0")
+        boost.select("off")
         boost.configure_bias("gpu")
         self.assertEqual(boost.number(self.caps[0]), 3200000)
         self.assertEqual(boost.number(boost.PL1), 28000000)
@@ -213,7 +211,7 @@ class BoostTest(unittest.TestCase):
         self.assertEqual(boost.bias_choice(), "auto")
 
     def test_manual_requests_wait_for_charger_and_level(self):
-        self.events.write_text("populated 0")
+        boost.select("off")
         boost.select("on")
         boost.AC.write_text("0")
         self.monitor.tick()
@@ -248,3 +246,80 @@ class BoostTest(unittest.TestCase):
             boost.AutoBias().tick()
         self.assertEqual(boost.display()[:2], ["auto", "balanced"])
         self.check(False)
+
+    def test_automatic_boost_under_load_and_release(self):
+        boost.select("auto")
+        for _ in range(7):
+            self.monitor.tick([3, .2, 27, .96])
+        self.check(False)
+        self.monitor.tick([3, .2, 27, .96])
+        self.check(True)
+        for _ in range(14):
+            self.monitor.tick([.6, .05, 16, .5])
+        self.check(True)
+        self.monitor.tick([.6, .05, 16, .5])
+        self.check(False)
+
+    def test_auto_headroom_and_sensor_loss(self):
+        boost.select("auto")
+        load = [1, .92, 26, .93]
+        self.health.return_value = (84, 3600, 1)
+        for _ in range(12):
+            self.monitor.tick(load)
+        self.check(False)
+        self.health.return_value = (76, 3600, 1)
+        for _ in range(8):
+            self.monitor.tick(load)
+        self.check(True)
+        self.monitor.tick(None)
+        self.check(False)
+
+    def test_automatic_pause_needs_continuous_cool_recovery(self):
+        boost.select("auto")
+        boost.BLOCKED.write_text("hot")
+        for _ in range(60):
+            self.monitor.tick([.5, .02, 15, .54])
+        self.assertTrue(boost.BLOCKED.exists())
+        self.monitor.tick([3, .2, 27, .96])
+        for _ in range(60):
+            self.monitor.tick([.5, .02, 15, .54])
+        self.assertFalse(boost.BLOCKED.exists())
+        self.check(False)
+
+    def test_component_caps_compose_and_release_independently(self):
+        gt = boost.DRM / "card1/gt/gt0"
+        gt.mkdir(parents=True)
+        maximum = gt / "rps_max_freq_mhz"
+        maximum.write_text("2250")
+        (gt / "rps_min_freq_mhz").write_text("800")
+        guard = boost.ThermalGuard()
+        guard.sample(89, False, 0)
+        boost.apply_bias("balanced")
+        self.assertEqual(boost.number(self.caps[0]), 3200000)
+        self.assertEqual(boost.number(maximum), 2250)
+        guard.sample(92, True, 1)
+        boost.apply_bias("cpu")
+        self.assertEqual(boost.number(maximum), 1200)
+        self.assertEqual(boost.number(self.caps[0]), 2800000)
+        for _ in range(30):
+            guard.sample(75, True, 1)
+        boost.apply_bias("balanced")
+        self.assertEqual(boost.number(maximum), 1200)
+        self.assertEqual(boost.number(self.caps[0]), 4500000)
+        for _ in range(30):
+            guard.sample(75, False, 1)
+        boost.apply_bias("balanced")
+        self.assertEqual(boost.number(maximum), 2250)
+        self.check(False)
+
+    def test_ssd_alarm(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(boost, "HWMON", Path(tmp)):
+            disk = Path(tmp) / "hwmon0"
+            disk.mkdir()
+            for key, val in [("name", "nvme"), ("temp1_input", "45000"),
+                             ("temp1_max", "86850"), ("temp1_alarm", "0")]:
+                (disk / key).write_text(val)
+            boost.check_disk()
+            (disk / "temp1_alarm").write_text("1")
+            with self.assertRaisesRegex(boost.SafetyPause, "SSD"):
+                boost.check_disk()

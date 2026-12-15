@@ -102,8 +102,8 @@ Usage: power-mode boost [status|toggle|on|off|auto]
   status   Show the selection, active limits and cooling status (default).
   toggle   Turn Boost off if active or manually requested, otherwise turn it on.
   on       Temporarily select L0 and enable Boost for any workload.
-  off      Restore the usual level and disable Steam activation.
-  auto     Follow Steam apps again (default after reboot).
+  off      Restore the usual level and disable automatic activation.
+  auto     Follow sustained demand on plugged-in L0 (default after reboot).
 
 Boost runs on L0 while plugged in with a running fan. Unplugging restores
 your normal power policy. Plugging back in resumes a manual request.

@@ -17,8 +17,19 @@ class CoolingTest(unittest.TestCase):
 
     def test_one_normal_reading_and_no_stale_throttle_alarm(self):
         self.assertEqual(self.summary()["text"], "✓ 64°C")
-        self.assertIn("throttled", self.summary(2, trips=18)["text"])
+        brief = self.summary(2, trips=18)
+        self.assertEqual(brief["class"], "normal")
+        self.assertIn("last event", brief["tooltip"])
         self.assertEqual(self.summary(32, trips=18)["class"], "normal")
+
+    def test_duration_and_repeated_samples(self):
+        self.summary(duration=200)
+        self.assertIn("throttling", self.summary(1, trips=18, duration=500)["text"])
+        self.assertEqual(self.summary(7, trips=18, duration=500)["class"], "normal")
+        for i in (8, 9, 10):
+            row = self.summary(i, trips=18+i, duration=500+i)
+        self.assertIn("throttling", row["text"])
+        self.assertNotIn("last event", self.summary(71, trips=28, duration=510)["tooltip"])
 
     def test_simultaneous_problems(self):
         row = self.summary(cpu=92000, fan=500, disk=87000, gpu=True)
