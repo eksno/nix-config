@@ -87,7 +87,7 @@
     "tooltip": true
   },
   "custom/battery": {
-    "exec": "~/.config/waybar/scripts/battery.sh",
+    "exec": "~/.config/waybar/scripts/battery.py",
     "return-type": "json",
     "tooltip": true
   }
