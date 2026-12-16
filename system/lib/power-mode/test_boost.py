@@ -12,7 +12,7 @@ class BoostTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         paths = {key: root / key for key in
-                 ("DISPLAY", "MODE", "BIAS", "BASE", "DRM", "ACTIVE", "BLOCKED", "LEVEL", "AC", "CPU", "PL1", "PL2", "GUARD")}
+                 ("DISPLAY", "MODE", "BIAS", "BASE", "DRM", "ACTIVE", "BLOCKED", "LEVEL", "CPU", "PL1", "PL2", "GUARD")}
         replacements = patch.multiple(boost, **paths)
         replacements.start()
         self.addCleanup(replacements.stop)
@@ -32,7 +32,14 @@ class BoostTest(unittest.TestCase):
         (boost.CPU / "cpu0").mkdir()
         (boost.CPU / "cpu0/cpufreq").symlink_to(self.caps[0].parent)
         boost.LEVEL.write_text("0")
-        boost.AC.write_text("1")
+        supply = patch.object(boost.policy, "POWER_SUPPLY", root)
+        supply.start()
+        self.addCleanup(supply.stop)
+        self.ac = root / "AC0/online"
+        self.capacity = root / "BAT0/capacity"
+        for file, value in [(self.ac, "1"), (self.capacity, "26")]:
+            file.parent.mkdir()
+            file.write_text(value)
         boost.PL1.write_text("28000000")
         boost.PL2.write_text("30000000")
         self.monitor = boost.Monitor()
@@ -45,9 +52,9 @@ class BoostTest(unittest.TestCase):
 
     def test_plug_and_exit(self):
         for ac in (0, 1, 0, 1):
-            boost.AC.write_text(str(ac))
+            self.ac.write_text(str(ac))
             self.monitor.tick()
-            self.check(bool(ac))
+            self.check(True)
         boost.select("off")
         self.monitor.tick()
         self.check(False)
@@ -155,16 +162,17 @@ class BoostTest(unittest.TestCase):
         self.assertEqual(notify.call_count, 2)
 
     @patch.object(boost, "notice")
-    def test_exit_and_unplug_explain_the_reason_once(self, notify):
+    def test_low_battery_explains_the_reason_once(self, notify):
         self.sample(70)
         self.sample(90)
-        boost.AC.write_text("0")
+        self.capacity.write_text("25")
+        self.ac.write_text("0")
         self.monitor.tick()
         self.monitor.tick()
         self.assertEqual(notify.call_count, 3)
         self.assertIn("battery", notify.call_args.args[1])
         self.check(False)
-        boost.AC.write_text("1")
+        self.ac.write_text("1")
         self.sample(76)
         boost.select("off")
         self.monitor.tick()
@@ -210,13 +218,14 @@ class BoostTest(unittest.TestCase):
         boost.configure_bias("auto")
         self.assertEqual(boost.bias_choice(), "auto")
 
-    def test_manual_requests_wait_for_charger_and_level(self):
+    def test_manual_requests_require_valid_power_and_level(self):
         boost.select("off")
         boost.select("on")
-        boost.AC.write_text("0")
+        self.ac.write_text("0")
+        self.capacity.unlink()
         self.monitor.tick()
         self.check(False)
-        boost.AC.write_text("1")
+        self.capacity.write_text("80")
         boost.LEVEL.write_text("5")
         self.monitor.tick()
         self.check(False)
@@ -248,6 +257,7 @@ class BoostTest(unittest.TestCase):
         self.check(False)
 
     def test_automatic_boost_under_load_and_release(self):
+        self.ac.write_text("0")
         boost.select("auto")
         for _ in range(7):
             self.monitor.tick([3, .2, 27, .96])

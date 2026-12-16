@@ -102,19 +102,19 @@ details. Cooling status remains available when Boost is off.
 ## Boost on verse
 
 Boost controls the shared sustained and burst power limits independently of
-bias. It requires a connected charger, L0 and a running fan. The 32 W sustained
+bias. It requires L0 and a running fan. The 32 W sustained
 limit exceeds the Zenbook's advertised 28 W rating. Firmware protections stay on.
 
 | Command | Effect |
 | --- | --- |
 | `power-mode boost` | Show the current request, limits and cooling status. |
-| `power-mode boost on` | Temporarily request L0 and Boost for any workload while plugged in. |
+| `power-mode boost on` | Temporarily request L0 and Boost for any workload. |
 | `power-mode boost off` | Restore the normal policy and disable automatic Boost. |
 | `power-mode boost toggle` | Turn off an active or manually requested Boost, or turn it on. |
-| `power-mode boost auto` | Follow sustained demand on plugged-in L0. |
+| `power-mode boost auto` | Follow sustained demand on L0. |
 
-Unplugging restores the normal level, including battery rules. Plugging back
-in resumes a manual request. Selecting a level ends a manual Boost request.
+Both modes work on battery above 25% charge. At 25% or below, the normal
+policy resumes. Reconnecting power allows Boost again. Selecting a level ends a manual Boost request.
 A reboot resets Boost to auto. It uses the same four-second half-life as
 automatic bias, even when you pin a bias manually. Boost starts after eight
 consecutive samples at 25.2 W or above with at least 1.75 busy CPU cores or

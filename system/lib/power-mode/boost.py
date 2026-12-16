@@ -1,4 +1,4 @@
-"""Verse's plugged-in adaptive Boost profile. All transitions share power-mode's lock."""
+"""Verse's adaptive Boost profile. All transitions share power-mode's lock."""
 import fcntl
 import json
 import sys
@@ -8,6 +8,7 @@ from pathlib import Path
 # -I excludes even the immutable Nix package containing our sibling module.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import demand
+import policy
 
 RUN = Path("/run/power-mode")
 MODE = RUN / "boost-mode"
@@ -18,7 +19,6 @@ BIAS = LEVEL.with_name("bias")
 DISPLAY = RUN / "bias-current"
 BASE = RUN / "bias-base.json"
 DRM = Path("/sys/class/drm")
-AC = Path("/sys/class/power_supply/AC0/online")
 CPU = Path("/sys/devices/system/cpu")
 RAPL = Path("/sys/class/powercap/intel-rapl:0")
 PL1 = RAPL / "constraint_0_power_limit_uw"
@@ -422,8 +422,8 @@ def status():
             print("  Check cooling · See journalctl -u power-boost")
     elif choice == "off":
         print("  Disabled · Run power-mode boost auto to restore demand detection.")
-    elif not AC.exists() or not number(AC):
-        print("  Waiting · Plug in the charger to enable Boost.")
+    elif not policy.boost_power_available():
+        print("  Waiting · Connect power or check battery level (requires above 25%).")
     elif not LEVEL.exists() or number(LEVEL) != 0:
         print("  Waiting for L0 · Use power-mode boost on for temporary L0.")
     elif choice == "auto":
@@ -468,9 +468,9 @@ class Monitor:
                 self.demand.update(None)
                 restore("Power level changed. Boost requires L0.")
                 return
-            if not number(AC):
+            if not policy.boost_power_available():
                 self.demand.update(None)
-                restore("Running on battery. Plug in to resume on L0.")
+                restore("Low or unavailable battery reading. Connect power or charge above 25%.")
                 return
             if choice == "auto" and not self.demand.update(mean):
                 restore("Demand eased." if mean is not None else "Waiting for workload counters.")
@@ -540,7 +540,7 @@ def main():
     if sys.argv[1:] == ["wait"]:
         for _ in range(35):
             if (ACTIVE.exists() or BLOCKED.exists() or mode() != "on"
-                    or not AC.exists() or not number(AC) or number(LEVEL) != 0):
+                    or not policy.boost_power_available() or number(LEVEL) != 0):
                 break
             time.sleep(0.1)
         return

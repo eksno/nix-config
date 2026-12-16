@@ -237,7 +237,9 @@ class WatchdogTests(PersistenceTests):
         self.assertEqual(policy.read_level(policy.CURRENT), 0)
         self.assertEqual(policy.read_level(policy.DATA / "user-level"), 3)
         self.assertEqual(policy.read_level(policy.RUNTIME / "manual-override"), 3)
-        for path, value, expected in [(ac, "0", 3), (ac, "1", 0),
+        capacity = policy.POWER_SUPPLY / "BAT0/capacity"
+        for path, value, expected in [(ac, "0", 3), (capacity, "26", 0),
+                                      (capacity, "25", 3), (ac, "1", 0),
                                       (policy.RUNTIME / "boost-mode", "off", 3)]:
             policy.atomic_write(path, value)
             self.tick()

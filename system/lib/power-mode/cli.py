@@ -103,10 +103,10 @@ Usage: power-mode boost [status|toggle|on|off|auto]
   toggle   Turn Boost off if active or manually requested, otherwise turn it on.
   on       Temporarily select L0 and enable Boost for any workload.
   off      Restore the usual level and disable automatic activation.
-  auto     Follow sustained demand on plugged-in L0 (default after reboot).
+  auto     Follow sustained demand on L0 (default after reboot).
 
-Boost runs on L0 while plugged in with a running fan. Unplugging restores
-your normal power policy. Plugging back in resumes a manual request.
+Boost requires L0 and a running fan. On battery it requires more than 25%
+charge. At 25% or lower your normal policy resumes until power is available.
 Boost raises the shared power limits. Choose CPU or GPU bias separately.
 Cooling safeguards apply to every bias.
 Selecting a level ends manual Boost. Rebooting resets Boost to auto.

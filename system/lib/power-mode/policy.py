@@ -123,12 +123,21 @@ def watchdog_state_file():
     return Path(directory) / "power-mode-watchdog.json"
 
 
+def boost_power_available():
+    try:
+        online = (POWER_SUPPLY / "AC0/online").read_text().strip()
+        if online == "1":
+            return True
+        return online == "0" and 25 < int((POWER_SUPPLY / "BAT0/capacity").read_text()) <= 100
+    except (OSError, ValueError):
+        return False
+
+
 def manual_boost():
     choice = RUNTIME / "boost-mode"
-    charger = POWER_SUPPLY / "AC0/online"
     return (choice.exists() and choice.read_text().strip() == "on"
             and not (RUNTIME / "boost-paused").exists()
-            and charger.exists() and charger.read_text().strip() == "1")
+            and boost_power_available())
 
 
 def policy_status(rules, override):
