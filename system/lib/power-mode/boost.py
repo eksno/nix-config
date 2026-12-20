@@ -33,7 +33,7 @@ CUTOFF = 92
 COOL = 85
 RECOVERY_SAMPLES = 30
 # Sustained and burst watts, from full performance to the last step before pause.
-BUDGETS = ((32, 40), (32, 36), (31, 34), (30, 32))
+BUDGETS = ((32, 40), (32, 36), (31, 34), (30, 32), (29, 30))
 
 
 def notice(title, body, urgency="normal"):
@@ -78,7 +78,7 @@ def select(action):
 
 def reset_hint():
     if mode() == "auto":
-        return "Waiting for a minute of cool, light demand."
+        return "Auto checks every second. Resume at 29 W with demand, clear guards and CPU at or below 82°C."
     return "After cooling, run power-mode boost off, then on."
 
 
@@ -367,11 +367,11 @@ class Cooling:
         self.step = 0
         self.cool = 0
 
-    def sample(self, temp):
+    def sample(self, temp, allow_rise=True):
         # Jump straight to the matching ceiling on a spike. Restore one step at a time.
         required = sum(temp >= threshold for threshold in (WARM, HOT, NEAR_LIMIT))
         self.step = max(self.step, required)
-        self.cool = self.cool + 1 if self.step and temp <= COOL else 0
+        self.cool = self.cool + 1 if allow_rise and self.step and temp <= COOL else 0
         if self.cool >= RECOVERY_SAMPLES:
             self.step -= 1
             self.cool = 0
@@ -381,7 +381,7 @@ class Cooling:
 def announce_budget(previous, step, temp):
     sustained, burst = BUDGETS[step]
     print(f"Boost at {temp:g} C, {sustained} W sustained, {burst} W burst")
-    if step == 3:
+    if step == 3 and temp >= NEAR_LIMIT:
         notice(f"CPU at {temp:g}°C · Near cutoff",
                f"Boost at {sustained} W. Check the vents.\nAuto-pause at {CUTOFF}°C.", "critical")
     elif previous is None:
@@ -440,7 +440,7 @@ class Monitor:
         self.trips = None
         self.report_at = 0
         self.demand = demand.BoostDemand()
-        self.recovery = 0
+        self.ramping = False
 
     def tick(self, mean=None):
         try:
@@ -450,20 +450,12 @@ class Monitor:
             if choice == "off":
                 restore("Turned off manually.")
                 return
-            if BLOCKED.exists():
+            blocked = BLOCKED.exists()
+            if blocked:
                 restore()
-                self.demand.update(None)
-                if choice == "auto":
-                    temp, rpm, trips = health()
-                    safe = (mean is not None and mean[2] < 22 and temp <= 82
-                            and self.trips == trips and not any(thermal_limits()))
-                    self.trips = trips
-                    self.recovery = self.recovery + 1 if safe else 0
-                    if self.recovery >= 60:
-                        BLOCKED.unlink()
-                        self.recovery = 0
-                        notice("Boost ready", "Cooling recovered. Waiting for sustained demand.")
-                return
+                if choice != "auto":
+                    return
+                self.ramping = True
             if not LEVEL.exists() or number(LEVEL) != 0:
                 self.demand.update(None)
                 restore("Power level changed. Boost requires L0.")
@@ -472,10 +464,19 @@ class Monitor:
                 self.demand.update(None)
                 restore("Low or unavailable battery reading. Connect power or charge above 25%.")
                 return
-            if choice == "auto" and not self.demand.update(mean):
+            wanted = choice != "auto" or self.demand.update(mean)
+            if not wanted and not blocked:
                 restore("Demand eased." if mean is not None else "Waiting for workload counters.")
                 return
             temp, rpm, trips = health()
+            if blocked:
+                new_trip = self.trips is not None and trips != self.trips
+                self.trips = trips
+                if new_trip or mean is None or temp > 82 or rpm < 1000 or any(thermal_limits()):
+                    return
+                BLOCKED.unlink()
+                if not wanted:
+                    return
             activating = not ACTIVE.exists()
             if activating:
                 if choice == "auto" and (temp > 82 or any(thermal_limits())):
@@ -486,18 +487,23 @@ class Monitor:
                     return
                 self.trips = trips
                 self.cooling = Cooling()
+                if choice == "auto" and self.ramping:
+                    self.cooling.step = len(BUDGETS) - 1
                 ACTIVE.touch()
                 self.report_at = 0
             if self.trips is None:
                 raise SafetyPause("Monitoring restarted while Boost was active.")
             if trips != self.trips:
+                self.trips = trips
                 raise SafetyPause("The CPU started thermal throttling.")
             previous = None if activating else self.cooling.step
             if not activating:
                 expected = power_targets(previous)
                 if any(number(path) != value for path, value in expected):
                     raise SafetyPause("The system changed the power limits.")
-            step = self.cooling.sample(temp)
+            step = self.cooling.sample(temp, allow_rise=not activating and not any(thermal_limits()))
+            if step == 0:
+                self.ramping = False
             if step != previous:
                 targets = power_targets(step)
                 # Lower sustained power first when cooling. Raise burst first on recovery.
@@ -510,10 +516,11 @@ class Monitor:
                 print(f"Boost health {temp} C, {rpm} RPM, thermal count {trips}")
                 self.report_at = time.monotonic() + 30
         except (OSError, ValueError) as error:
-            self.recovery = 0
             if BLOCKED.exists() and not ACTIVE.exists():
                 return
             print(f"Boost paused — {error}")
+            if not isinstance(error, SafetyPause):
+                self.demand.update(None)
             reason = str(error) if isinstance(error, SafetyPause) else "Power or sensor check failed."
             try:
                 restore()
@@ -578,7 +585,6 @@ def main():
                     # A bias failure must leave package monitoring operational.
                     print(f"Bias unavailable — {error}")
                     automatic.reset()
-                    monitor.recovery = 0
                     monitor.demand.update(None)
                     if ACTIVE.exists():
                         restore("Thermal controls unavailable.")

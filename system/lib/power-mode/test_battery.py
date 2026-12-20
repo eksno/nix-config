@@ -27,7 +27,7 @@ class BudgetTest(unittest.TestCase):
         (self.root / "boost-paused").write_text("CPU throttled")
         title, tip = self.display()
         self.assertEqual(title, "L0 · Auto GPU · 28W cap")
-        for text in ("CPU throttled", "60 seconds", "24.5 W now", "3.5 W spare", "30 W burst", "GPU 99%"):
+        for text in ("CPU throttled", "every second", "29 W under load", "3.5 W spare", "30 W burst", "GPU 99%"):
             self.assertIn(text, tip)
 
     def test_derated_boost_uses_live_limits(self):
@@ -35,7 +35,7 @@ class BudgetTest(unittest.TestCase):
         self.limits(31, 34)
         title, tip = self.display()
         self.assertIn("31W cap", title)
-        for text in ("28 W base + 3 W Boost", "34 W burst", "79% used", "Cooling reduced"):
+        for text in ("28 W base + 3 W Boost", "34 W burst", "79% used", "Next step after 30 seconds"):
             self.assertIn(text, tip)
 
     def test_no_invented_readings(self):

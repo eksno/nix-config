@@ -284,17 +284,43 @@ class BoostTest(unittest.TestCase):
         self.monitor.tick(None)
         self.check(False)
 
-    def test_automatic_pause_needs_continuous_cool_recovery(self):
+    def test_auto_skips_trip_and_ramps_under_continuous_demand(self):
+        boost.select("auto")
+        load = [3, .2, 27, .96]
+        for _ in range(8):
+            self.monitor.tick(load)
+        self.check(True)
+        self.health.return_value = (81, 3600, 2)
+        self.monitor.tick(load)
+        self.check(False)
+        self.assertTrue(boost.BLOCKED.exists())
+        self.monitor.tick(load)
+        self.assertFalse(boost.BLOCKED.exists())
+        for pair in [(29, 30), (30, 32), (31, 34), (32, 36)]:
+            for _ in range(30):
+                self.assertEqual(tuple(boost.number(p) // 1000000 for p in (boost.PL1, boost.PL2)), pair)
+                self.monitor.tick(load)
+        self.check(True)
+
+    def test_auto_rechecks_guards_before_retry(self):
         boost.select("auto")
         boost.BLOCKED.write_text("hot")
-        for _ in range(60):
-            self.monitor.tick([.5, .02, 15, .54])
-        self.assertTrue(boost.BLOCKED.exists())
-        self.monitor.tick([3, .2, 27, .96])
-        for _ in range(60):
-            self.monitor.tick([.5, .02, 15, .54])
-        self.assertFalse(boost.BLOCKED.exists())
+        load = [3, .2, 27, .96]
+        for reading in [(84, 3600, 1), (78, 0, 1), (78, 3600, 2)]:
+            self.health.return_value = reading
+            self.monitor.tick(load)
+            self.assertTrue(boost.BLOCKED.exists())
+        boost.GUARD.write_text("2800000 0")
+        for _ in range(10):
+            self.monitor.tick(load)
         self.check(False)
+        boost.GUARD.unlink()
+        self.monitor.tick(load)
+        self.assertEqual(boost.number(boost.PL1), 29000000)
+        self.health.side_effect = boost.SafetyPause("CPU reached 92°C.")
+        self.monitor.tick(load)
+        self.check(False)
+        self.assertTrue(boost.BLOCKED.exists())
 
     def test_component_caps_compose_and_release_independently(self):
         gt = boost.DRM / "card1/gt/gt0"

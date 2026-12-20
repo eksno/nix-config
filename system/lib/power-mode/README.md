@@ -157,8 +157,12 @@ thresholds. Bias remains independently selectable throughout.
 | 90°C | 30 W | 32 W | Near cutoff |
 | 92°C | Normal L0 | Normal L0 | Boost paused |
 
-Each 30 consecutive readings at or below 85°C restores one step. Warmer
-readings reset that timer. Automatic Boost rearms after 60 cool, light-load readings following a safety pause. For manual Boost, let the laptop cool and turn Boost off before requesting it again. The 92°C cutoff pauses the boost profile, leaving the laptop running.
+Auto checks again every second after a trip. Sustained demand can continue.
+The first eligible activation starts at 29 W sustained and 30 W burst once
+the package is at or below 82°C, the fan runs and component guards clear.
+Every 30 consecutive readings at or below 85°C with clear guards restore
+one step through 30/32, 31/34, 32/36 and 32/40 W. A fresh trip immediately
+restores normal limits. For manual Boost, let the laptop cool and turn Boost off before requesting it again. The 92°C cutoff pauses the boost profile, leaving the laptop running.
 
 The desktop watchdog shows the latest change in a single notification slot.
 Warnings at 90°C and safety pauses use critical urgency. If notifications

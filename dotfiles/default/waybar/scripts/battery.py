@@ -56,10 +56,10 @@ def budget(level, capacity, run=RUN, rapl=RAPL):
     if (run / "boost-paused").exists():
         lines.append("Boost on hold · " + (read(run / "boost-paused") or "Cooling check failed"))
         if mode == "auto":
-            if draw is not None and draw >= 22:
-                lines.append(f"Waiting for lighter load · {draw:.1f} W now, needs below 22 W")
-            lines.extend(["Auto Boost can restart after 60 seconds below 22 W at 82°C or cooler",
-                          "with no new throttling or active cooling limits."])
+            lines.append("Checks every second · Restarts at 29 W under load")
+            lines.append("Needs 82°C or cooler, a running fan and clear thermal guards")
+            if (run / "thermal-limits").exists():
+                lines.append("Component cooling still active")
         else:
             lines.append("After cooling, run power-mode boost off, then on.")
     elif (run / "boost-active").exists():
@@ -67,7 +67,7 @@ def budget(level, capacity, run=RUN, rapl=RAPL):
         if sustained and level == "0":
             lines.append(f"28 W base + {sustained-28:g} W Boost = {sustained:g} W")
         if 0 < burst < 40:
-            lines.append("Cooling reduced the budget. Recovery starts after 30 seconds at 85°C or cooler.")
+            lines.append("Next step after 30 seconds at 85°C or cooler with clear guards.")
     elif mode == "off":
         lines.append("Boost off · Disabled manually")
     elif level != "0":
