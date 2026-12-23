@@ -32,9 +32,9 @@ require("users/eksno/default/norwegian")
 require("users/eksno/default/startup")
 
 -- Phonetic triggers
-hl.bind("CTRL + ALT + r", hl.dsp.exec_cmd("phonetic --trigger r"))
-hl.bind("CTRL + ALT + c", hl.dsp.exec_cmd("phonetic --trigger c"))
-hl.bind("CTRL + ALT + g", hl.dsp.exec_cmd("phonetic --trigger g"))
+for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
+  hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
+end
 
 -- The left Escape thumb selects tools. Physical F13 through F16 use
 -- XKB codes 191 through 194 even when XKB gives them media key names.
