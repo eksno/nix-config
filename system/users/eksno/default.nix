@@ -25,6 +25,7 @@
       "networkmanager"
       "wheel"
       "docker"
+      "input" # pilot reads evdev for takeover detection, double-Esc and the global hotkey
       "ydotool" # access to /run/ydotoold/socket for keystroke injection
       "dialout" # rw on /dev/ttyACM* — ZMK Studio (WebSerial) talks to the Corne over USB
     ];
