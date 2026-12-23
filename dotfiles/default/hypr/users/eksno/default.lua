@@ -35,3 +35,16 @@ require("users/eksno/default/startup")
 hl.bind("CTRL + ALT + r", hl.dsp.exec_cmd("phonetic --trigger r"))
 hl.bind("CTRL + ALT + c", hl.dsp.exec_cmd("phonetic --trigger c"))
 hl.bind("CTRL + ALT + g", hl.dsp.exec_cmd("phonetic --trigger g"))
+
+-- The left Escape thumb selects tools. Physical F13 through F16 use
+-- XKB codes 191 through 194 even when XKB gives them media key names.
+for code, profile in pairs({ [191] = "r", [192] = "c", [193] = "g" }) do
+  hl.bind("code:" .. code, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
+end
+
+local clipboard = "~/.config/hypr/users/eksno/default/clipboard.py"
+hl.bind("code:194", hl.dsp.exec_cmd(clipboard))
+hl.bind("SUPER + CTRL + v", hl.dsp.exec_cmd(clipboard))
+hl.on("hyprland.start", function()
+  hl.exec_cmd(clipboard .. " watch")
+end)

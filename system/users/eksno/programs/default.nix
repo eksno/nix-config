@@ -179,6 +179,8 @@
     kitty
     mako # notifications
     libnotify # Required by dunst
+    cliphist
+    rofi
     tofi # minimalist app launcher
     grim # screenshot utility
     slurp # region selection
