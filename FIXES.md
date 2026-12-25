@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-26 — claude-voice-call-missing-libasound
+
+**Symptom:** `/voice call` in Claude Code started, then printed `Voice calls need the ALSA sound library, libasound.so.2. Install it (...)`.
+**Affected:** verse/eksno, `system/users/eksno/programs/default.nix:47` (`programs.nix-ld.libraries`)
+**Root cause:** Claude Code on verse is the upstream native binary (`~/.local/bin/claude` → `~/.local/share/claude/versions/<ver>`), not a Nix package, so it runs through nix-ld and can only `dlopen` libraries in `NIX_LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib`. That directory held only `libsecret` plus the nix-ld defaults — no `libasound.so.2`. System audio was never involved.
+**Investigation:**
+1. `readlink -f $(which claude)` → the self-updating native binary, so the nixpkgs `claude-code` wrapper in `environment.systemPackages` is not what runs and cannot supply the library.
+2. `ls /run/current-system/sw/share/nix-ld/lib | grep asound` → nothing. `alsa-utils` in `systemPackages` does not help: it puts binaries on PATH, not libraries on the nix-ld path.
+3. Not the WirePlumber profile-`off` problem from earlier entries; the message is a missing shared library, raised before any device is opened.
+4. `/etc/alsa/conf.d/{49-pipewire-modules,50-pipewire,99-pipewire-default}.conf` already exist (`services.pipewire.alsa.enable`), so a plain `alsa-lib` routes to PipeWire with no extra plugin path.
+**Fix:** added `alsa-lib` to `programs.nix-ld.libraries` and rebuilt. `libasound.so.2` now resolves in the nix-ld lib dir. The path is a symlink into `/run/current-system`, so no re-login is needed. Rebuilt with `nixos-rebuild switch` directly instead of `./update.sh`, because `update.sh` runs `git add .` and would have staged unrelated untracked work (`bridge/`, `tools/`).
+**Commit:** see `git log --grep claude-voice` (the commit that adds this entry)
+
 ## 2026-11-21 — mirror-lost-after-config-reload
 
 **Symptom:** on lewis with the VG258 plugged in, workspaces were split across two screens ("some workspaces on one and others on the other") when they should have been mirrored.

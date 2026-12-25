@@ -46,6 +46,7 @@
   programs.nix-ld.enable = true;
   programs.nix-ld.libraries = with pkgs; [
     libsecret
+    alsa-lib # libasound.so.2 — Claude Code's native binary dlopens it for /voice call
   ];
 
   # file manager auto mount usb
