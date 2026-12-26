@@ -10,6 +10,7 @@
   imports = [
     ../../lib/desktop/wayland/hyprland
     ../../lib/power-mode
+    ../../lib/kvasir
     ./programs
     ./dev
     ./locale.nix
