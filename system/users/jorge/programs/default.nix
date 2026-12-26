@@ -9,6 +9,7 @@
     ./obs.nix
     ./adspower.nix
     ./rofi.nix
+    ./starpilot.nix
     ../../../lib/phonetic-rescue
   ];
 
