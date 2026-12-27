@@ -59,7 +59,9 @@ if [[ -z "${NIXCFG_SKIP_DISK_CHECK:-}" ]]; then
                 echo "   Handing off to gc.sh — it runs update.sh itself once space is freed."
                 # Guard the recursion: gc.sh ends by calling update.sh again.
                 export NIXCFG_SKIP_DISK_CHECK=1
-                exec ./gc.sh
+                # Forward our args: gc.sh re-runs update.sh, and dropping `nolock`
+                # here turned a pinned rebuild into a nixpkgs bump. See FIXES.md.
+                exec ./gc.sh "$@"
             fi
             echo "   Continuing without garbage collection."
         else

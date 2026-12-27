@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-27 — update-nolock-dropped-by-gc-handoff
+
+**Symptom:** `./update.sh nolock` on lewis bumped nixpkgs anyway and died with `Refusing to evaluate package 'python3.12-sphinx-9.2.0' ... unsupportedPython`, then a GitHub API 403 rate-limit on the second `nix flake update`. `/boot` stayed at 94% after the garbage collection.
+**Affected:** lewis/jorge, `update.sh:64`, `gc.sh:9`, `system/hosts/lewis/boot.nix:5`
+**Root cause:** Two things. (1) The disk-pressure guard hands off with `exec ./gc.sh`, and `gc.sh` ends with a bare `./update.sh`, so every argument is lost: `nolock` became a normal run, `nix flake update` moved nixpkgs 2026-12-01 → 2026-12-26, and that nixpkgs cannot evaluate lewis (phonetic → httpx → sphinx 9.2.0 is marked broken for python3.12). (2) The guard fired because of `/boot` (511M, 94%), which `gc.sh` cannot shrink: it keeps 10 system generations and nothing capped the boot menu, so all 10 kernel+initrd pairs stay on the ESP.
+**Investigation:**
+1. Earlier the same day a staged `flake.lock` (nixpkgs 2026-12-24, mtime 12-26 03:41) hit the identical sphinx error in a dry-run; the committed lock (12-01) evaluates fine. So the error is the nixpkgs bump, not the config change being applied.
+2. The error names `nixos-system-lewis-27.05.20261226`, yet the command was `nolock` → read `update.sh` and `gc.sh`: the handoff drops `"$@"`.
+3. `df` before and after gc: `/boot` 479M used both times. `ls /nix/var/nix/profiles`: generations 70–79 all kept (`--delete-generations +10`), no `configurationLimit` in `boot.nix`.
+4. Not fixed here: the sphinx/python3.12 break itself. A bare `./update.sh` (and the nightly `nixos-upgrade.service`) will keep failing until phonetic or nixpkgs moves; use `nolock` meanwhile.
+**Fix:** `update.sh` now runs `exec ./gc.sh "$@"` and `gc.sh` ends with `./update.sh "$@"`. `boot.loader.systemd-boot.configurationLimit = 5` on lewis. Restored `flake.lock` to the committed 12-01 pin.
+**Commit:** `PENDING`
+
 ## 2026-12-03 — discord-1.0.171-blank-splash-missing-localModulesRoot
 
 **Symptom:** After the 18:58 rebuild (nixpkgs 2026-11-21 → 2026-12-01), Discord "won't launch": a small blank floating window (class `Discord`, empty title) appears and nothing else. `launch-retry.sh` killed and relaunched it 4 times, then gave up.

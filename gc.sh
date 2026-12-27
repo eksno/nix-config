@@ -5,7 +5,8 @@ sudo nix-env -p /nix/var/nix/profiles/system --delete-generations +10
 sudo nix-collect-garbage
 sudo nix-store --gc
 df -h / /boot
-./update.sh
+# Pass through whatever update.sh was asked to do (e.g. `nolock`).
+./update.sh "$@"
 
 # --- AGGRESSIVE GC, DELETED BROWSER COOKIES AND OTHER STUFF ---
 # df -h /boot
