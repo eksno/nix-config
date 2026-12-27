@@ -10,6 +10,7 @@
     ./nix-builds.nix
     ./keyring-prompt.nix
     ./gpu-irq-pin.nix # MTL i915 GuC TLB-timeout GPU hang workaround
+    ./miracast.nix # wireless display casting (Yaber L1 Pro projector)
     ../../lib/device/intel
     # Forces the non-desktop bit on the Rayneo glasses' EDID so wlroots
     # advertises DP-2 via wp-drm-lease-v1 (Phase 3 of breezy-hyprland).
