@@ -2,6 +2,21 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-27 — miracast-projector-never-listed-nm-p2p-peers-empty
+
+**Symptom:** GNOME Network Displays on lewis never lists the Yaber L1 Pro projector, even with the projector on its Miracast "Screencast" page and on the same Wi-Fi.
+**Affected:** lewis/jorge, `system/hosts/lewis/miracast.nix`
+**Root cause:** nixpkgs bug NixOS/nixpkgs#599682. The hardened `wpa_supplicant.service` runs as user `wpa_supplicant`; NetworkManager's D-Bus policy (`org.freedesktop.NetworkManager.conf`: `<policy user="root"> allow send_destination`, `<policy context="default"> deny send_destination`) drops its P2P `DeviceFound` signals. wpa_supplicant finds the sink, NetworkManager never hears about it, and the app only reads NetworkManager. A second bug, NixOS/nixpkgs#599681, would have broken the cast right after pairing (udev rule in `99-local.rules` does `try-restart wpa_supplicant.service` for every new wlan netdev, including `p2p-wlo1-N`).
+**Investigation:**
+1. Dead end: assumed the projector was not advertising. mDNS (`avahi-browse -art`), a LAN sweep and a full TCP scan of the projector (192.168.68.79, all ports filtered) showed nothing, because a classic Miracast sink is Wi-Fi Direct only and exposes nothing on the LAN. Two 9-minute watchers were wasted on this, one of them tripping on a MacBook's mDNS records.
+2. Dead end: user had the projector on its Bluetooth page first; the right page is "Screencast" (text: `select projector "L1 Pro"`, Android/Windows Miracast).
+3. `journalctl -u wpa_supplicant | grep P2P-DEVICE-FOUND` → `name='L1 Pro' ... wfd_dev_info=0x0111022a0014` on every find. So the radio side works. **This is the check to run first next time.**
+4. `busctl --system get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager/Devices/10 org.freedesktop.NetworkManager.Device.WifiP2P Peers` → `ao 0`, `HwAddress ""`, while wpa_supplicant was logging both the projector and the HP printer. Exact fingerprint of #599682.
+5. Ruled out: the VPN (ProtonVPN; discovery is below IP and LAN routes bypass the tunnel), the firewall (discovery needs no inbound port), the app restarting its search every 20s (a 120s `StartFind` via busctl gave the same empty Peers), regdomain (phy is `HK`, 2.4GHz social channels active-scan).
+6. `nmcli general logging level TRACE` needs root (`access denied`), so NetworkManager's side was read through D-Bus properties only.
+**Fix:** In `miracast.nix`: a D-Bus policy file letting user `wpa_supplicant` send signals to `org.freedesktop.NetworkManager` (the rule from upstream PR #605052), and a `90-p2p-no-wpa-supplicant-restart.rules` udev rule with `RUN:=` for `KERNEL=="p2p-*"`. Fallback if the policy is not enough: `networking.wireless.enableHardening = false`. Remove both once nixpkgs has #605052 and #605054.
+**Commit:** `PENDING`
+
 ## 2026-12-27 — update-nolock-dropped-by-gc-handoff
 
 **Symptom:** `./update.sh nolock` on lewis bumped nixpkgs anyway and died with `Refusing to evaluate package 'python3.12-sphinx-9.2.0' ... unsupportedPython`, then a GitHub API 403 rate-limit on the second `nix flake update`. `/boot` stayed at 94% after the garbage collection.
