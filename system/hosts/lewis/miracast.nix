@@ -4,7 +4,29 @@
   # Yaber L1 Pro projector. GNOME Network Displays works outside GNOME: it grabs
   # the screen via xdg-desktop-portal (hyprland backend) and drives Wi-Fi Direct
   # through NetworkManager's p2p-dev-wlo1 device.
-  environment.systemPackages = [ pkgs.gnome-network-displays ];
+  environment.systemPackages = [
+    # Patched for the L1 Pro (see FIXES.md 2026-12-27 miracast-black-picture):
+    #  - The app ignores the sink's resolution list and always sends 1920x1080
+    #    (the selection code is #if 0'd upstream). The L1 Pro accepts that
+    #    session, acks every packet, and shows a black picture. 1280x720 works.
+    #    ND_WIDTH / ND_HEIGHT / ND_FPS override the default for experiments.
+    #  - Encoder order is forced to x264enc: that is the combination verified on
+    #    the projector (vah264enc was only ever tried at 1080p, also black).
+    #  - ND_NO_AUDIO=1 sends video only.
+    (pkgs.gnome-network-displays.overrideAttrs (o: {
+      postPatch = (o.postPatch or "") + ''
+        sed -i \
+          -e 's|selected_resolution->width = 1920;|selected_resolution->width = g_getenv ("ND_WIDTH") ? atoi (g_getenv ("ND_WIDTH")) : 1280;|' \
+          -e 's|selected_resolution->height = 1080;|selected_resolution->height = g_getenv ("ND_HEIGHT") ? atoi (g_getenv ("ND_HEIGHT")) : 720;|' \
+          -e 's|selected_resolution->refresh_rate = 30;|selected_resolution->refresh_rate = g_getenv ("ND_FPS") ? atoi (g_getenv ("ND_FPS")) : 30;|' \
+          -e 's|if (codec->type == WFD_AUDIO_AAC \&\& codec->modes \& 0x1)|if (codec->type == WFD_AUDIO_AAC \&\& (codec->modes \& 0x1) \&\& !g_getenv ("ND_NO_AUDIO"))|' \
+          src/wfd/wfd-client.c
+        test "$(grep -c 'ND_WIDTH\|ND_HEIGHT\|ND_FPS\|ND_NO_AUDIO' src/wfd/wfd-client.c)" = 4
+        sed -i -E '/\{PROFILE_HIGH_H264,/ s/ELEMENT_VA(API)?H264, +/ELEMENT_X264, /' src/wfd/wfd-media-factory.h
+        ! grep -q '{PROFILE_HIGH_H264, *ELEMENT_VA' src/wfd/wfd-media-factory.h
+      '';
+    }))
+  ];
 
   # Without avahi the app logs "Failed to create avahi client: Daemon not
   # running" and only finds Wi-Fi Direct sinks; mDNS is how it discovers

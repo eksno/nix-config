@@ -2,6 +2,20 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-27 — miracast-black-picture-and-pairing-timeout
+
+**Symptom:** Two stages after the Yaber L1 Pro finally listed in GNOME Network Displays (gnd). (a) Clicking it showed "Error" after ~45 s, three times. (b) Once pairing worked, gnd said "Streaming" but the projector showed a black picture (lamp on, nothing on the wall).
+**Affected:** lewis/jorge, `system/hosts/lewis/miracast.nix`
+**Root cause:** (a) Self-inflicted: gnd was launched a second time while an instance was running; GApplication activated a second window + second Wi-Fi Direct provider inside the same process. On connect, one provider stopped the scan, the other restarted it; wpa_supplicant had queued the connect behind the running scan (`p2p_scan running - delay connect send`) and the next `p2p_find()` resets `start_after_scan` (`src/p2p/p2p.c`), silently dropping the pairing request. NM then fails with "connecting took too long" (state 120 reason 11). (b) gnd 0.99.0 ignores the sink's resolution list and always sends 1920x1080@30 (selection code is `#if 0`'d in `src/wfd/wfd-client.c`, log line "No resolution found, falling back to standard FullHD"). The L1 Pro advertises 1080p, accepts the session, acks every packet, never sends an IDR request, and shows black. 1280x720@30 displays.
+**Investigation:**
+1. (a) NM timeout with no `P2P-GO-NEG-*` line at all in wpa_supplicant's journal. Needed `sudo busctl set-property fi.w1.wpa_supplicant1 /fi/w1/wpa_supplicant1 fi.w1.wpa_supplicant1 DebugLevel s debug` (user ran it; resets on restart) to see "delay connect send" followed by two "Starting find". Also a tell: `Error binding to address [::]:7250: Address already in use` in the gnd log. Fix was to kill the process by pid (its cmdline has no path, so `pkill -f 'bin/gnome-network-displays$'` missed it) and start exactly one instance.
+2. (b) Dead end: suspected the hardware encoder `vah264enc`. Forced `x264enc` (`LIBVA_DRIVER_NAME=disabled` + private `GST_REGISTRY`) — still black at 1080p.
+3. (b) Ruled out capture: `gst-launch-1.0 pipewiresrc path=<portal node>` PNG frames showed the real desktop. Ruled out delivery: `iw dev p2p-wlo1-N station dump` showed ~350 pkt/s, `tx failed: 0`. Route to 192.168.179.1 goes via the p2p interface, so ProtonVPN is not involved.
+4. (b) Built a test gnd with env-overridable resolution; `ND_WIDTH=1280 ND_HEIGHT=720` + x264enc gave a picture on the first try.
+5. Not tested: `vah264enc` at 720p; 1080p with audio disabled. Known remaining issue: playback lag. The P2P group is on 2.4 GHz ch 1 (projector is GO, intent 13) while wlo1 sits on 5 GHz ch 44, which iwlwifi does not allow for P2P, so the radio time-shares two channels (ping to the projector: avg 37 ms, max 113 ms).
+**Fix:** `system/hosts/lewis/miracast.nix` now installs a patched `gnome-network-displays`: default 1280x720@30 (override with `ND_WIDTH`/`ND_HEIGHT`/`ND_FPS`), `ND_NO_AUDIO=1` for video only, encoder table forced to `x264enc`.
+**Commit:** `PENDING`
+
 ## 2026-12-27 — miracast-projector-never-listed-nm-p2p-peers-empty
 
 **Symptom:** GNOME Network Displays on lewis never lists the Yaber L1 Pro projector, even with the projector on its Miracast "Screencast" page and on the same Wi-Fi.

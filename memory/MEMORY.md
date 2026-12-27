@@ -9,6 +9,7 @@
 
 ## project
 
+- [Miracast to the Yaber L1 Pro](miracast-yaber-l1-pro.md) — casting from lewis: Screencast page, 720p only, single gnd instance, NM-peers-empty check order
 - [Chrome blocked by keyring prompt](chrome-keyring-prompt-stall.md) — blank network tabs after login; test keyring before changing profiles or GPU settings
 - [Hyprland runtime exec/eval facts](hyprland-runtime-exec-eval-facts.md) — ROOT CAUSE of windowless Chrome/Discord at login: eDP-1 turning into a mirror leaves a stale "last monitor" and Hyprland aborts every map (`mapWindow: no valid monitor/workspace`) until a focus lands on a real output; also `hyprctl eval hl.monitor` is a runtime no-op, exec children live in the compositor cgroup, runtime exec via `hl.dsp.exec_cmd`
 - [Waybar process is named .waybar-wrapped](waybar-process-name-wrapped.md) — `pkill -x waybar` silently matches nothing; read before signalling/reloading waybar from a script
