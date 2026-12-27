@@ -6,6 +6,11 @@
   # through NetworkManager's p2p-dev-wlo1 device.
   environment.systemPackages = [ pkgs.gnome-network-displays ];
 
+  # Without avahi the app logs "Failed to create avahi client: Daemon not
+  # running" and only finds Wi-Fi Direct sinks; mDNS is how it discovers
+  # sinks that sit on the same Wi-Fi (Miracast-over-infrastructure, Chromecast).
+  services.avahi.enable = true;
+
   # The sink dials BACK to us for the RTSP session (TCP 7236), so the default
   # drop-inbound firewall kills the cast right after pairing unless opened.
   networking.firewall = {
