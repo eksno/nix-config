@@ -15,7 +15,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 5. Ruled out: the VPN (ProtonVPN; discovery is below IP and LAN routes bypass the tunnel), the firewall (discovery needs no inbound port), the app restarting its search every 20s (a 120s `StartFind` via busctl gave the same empty Peers), regdomain (phy is `HK`, 2.4GHz social channels active-scan).
 6. `nmcli general logging level TRACE` needs root (`access denied`), so NetworkManager's side was read through D-Bus properties only.
 **Fix:** In `miracast.nix`: a D-Bus policy file letting user `wpa_supplicant` send signals to `org.freedesktop.NetworkManager` (the rule from upstream PR #605052), and a `90-p2p-no-wpa-supplicant-restart.rules` udev rule with `RUN:=` for `KERNEL=="p2p-*"`. Fallback if the policy is not enough: `networking.wireless.enableHardening = false`. Remove both once nixpkgs has #605052 and #605054.
-**Commit:** `PENDING`
+**Commit:** `18d4a22`
 
 ## 2026-12-27 — update-nolock-dropped-by-gc-handoff
 
