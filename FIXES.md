@@ -13,7 +13,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 3. `df` before and after gc: `/boot` 479M used both times. `ls /nix/var/nix/profiles`: generations 70–79 all kept (`--delete-generations +10`), no `configurationLimit` in `boot.nix`.
 4. Not fixed here: the sphinx/python3.12 break itself. A bare `./update.sh` (and the nightly `nixos-upgrade.service`) will keep failing until phonetic or nixpkgs moves; use `nolock` meanwhile.
 **Fix:** `update.sh` now runs `exec ./gc.sh "$@"` and `gc.sh` ends with `./update.sh "$@"`. `boot.loader.systemd-boot.configurationLimit = 5` on lewis. Restored `flake.lock` to the committed 12-01 pin.
-**Commit:** `PENDING`
+**Commit:** `bee2eb3`
 
 ## 2026-12-03 — discord-1.0.171-blank-splash-missing-localModulesRoot
 
