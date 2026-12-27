@@ -14,7 +14,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 4. (b) Built a test gnd with env-overridable resolution; `ND_WIDTH=1280 ND_HEIGHT=720` + x264enc gave a picture on the first try.
 5. Not tested: `vah264enc` at 720p; 1080p with audio disabled. Known remaining issue: playback lag. The P2P group is on 2.4 GHz ch 1 (projector is GO, intent 13) while wlo1 sits on 5 GHz ch 44, which iwlwifi does not allow for P2P, so the radio time-shares two channels (ping to the projector: avg 37 ms, max 113 ms).
 **Fix:** `system/hosts/lewis/miracast.nix` now installs a patched `gnome-network-displays`: default 1280x720@30 (override with `ND_WIDTH`/`ND_HEIGHT`/`ND_FPS`), `ND_NO_AUDIO=1` for video only, encoder table forced to `x264enc`.
-**Commit:** `PENDING`
+**Commit:** `ca66b3f`
 
 ## 2026-12-27 — miracast-projector-never-listed-nm-p2p-peers-empty
 
