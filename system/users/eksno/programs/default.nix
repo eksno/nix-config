@@ -8,6 +8,7 @@
   imports = [
     ./obs.nix
     ./phonetic-rescue.nix
+    ../../../lib/starpilot
   ];
 
   nixpkgs.overlays = [
