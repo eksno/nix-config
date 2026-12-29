@@ -23,6 +23,16 @@
           src/wfd/wfd-client.c
         test "$(grep -c 'ND_WIDTH\|ND_HEIGHT\|ND_FPS\|ND_NO_AUDIO' src/wfd/wfd-client.c)" = 4
         sed -i -E '/\{PROFILE_HIGH_H264,/ s/ELEMENT_VA(API)?H264, +/ELEMENT_X264, /' src/wfd/wfd-media-factory.h
+        # Rate control: upstream sets x264enc "pass" to 4, which is constant
+        # quantizer, not the CBR its comment claims, so "bitrate" is ignored and
+        # keyframes are unbounded bursts. Use real CBR with a VBV buffer.
+        # ND_BITRATE (kbit/s), ND_VBV_MS and ND_X264_PASS override.
+        sed -i \
+          -e 's|bitrate_kbit = MIN (bitrate_kbit, 512 \* 8);|bitrate_kbit = g_getenv ("ND_BITRATE") ? (guint) atoi (g_getenv ("ND_BITRATE")) : MIN (bitrate_kbit, 6000);|' \
+          -e 's|"pass", 4, /\* constant bit rate encoding \*/|"pass", g_getenv ("ND_X264_PASS") ? atoi (g_getenv ("ND_X264_PASS")) : 0,|' \
+          -e 's|"vbv-buf-capacity", 50,|"vbv-buf-capacity", (guint) (g_getenv ("ND_VBV_MS") ? atoi (g_getenv ("ND_VBV_MS")) : 150),|' \
+          src/wfd/wfd-media-factory.c
+        test "$(grep -c 'ND_BITRATE\|ND_X264_PASS\|ND_VBV_MS' src/wfd/wfd-media-factory.c)" = 3
         ! grep -q '{PROFILE_HIGH_H264, *ELEMENT_VA' src/wfd/wfd-media-factory.h
       '';
     }))
