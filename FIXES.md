@@ -40,7 +40,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 1. Earlier the same day a staged `flake.lock` (nixpkgs 2026-12-24, mtime 12-26 03:41) hit the identical sphinx error in a dry-run; the committed lock (12-01) evaluates fine. So the error is the nixpkgs bump, not the config change being applied.
 2. The error names `nixos-system-lewis-27.05.20261226`, yet the command was `nolock` → read `update.sh` and `gc.sh`: the handoff drops `"$@"`.
 3. `df` before and after gc: `/boot` 479M used both times. `ls /nix/var/nix/profiles`: generations 70–79 all kept (`--delete-generations +10`), no `configurationLimit` in `boot.nix`.
-4. Not fixed here: the sphinx/python3.12 break itself. A bare `./update.sh` (and the nightly `nixos-upgrade.service`) will keep failing until phonetic or nixpkgs moves; use `nolock` meanwhile.
+4. Not fixed here: the sphinx/python3.12 break itself. A bare `./update.sh` (and the nightly `nixos-upgrade.service`) will keep failing until phonetic or nixpkgs moves; use `nolock` meanwhile. To pick up a single input meanwhile (done 2026-12-29 for phonetic `f57450d`): `git restore --staged --worktree flake.lock; nix flake update phonetic; ./update.sh nolock`.
 **Fix:** `update.sh` now runs `exec ./gc.sh "$@"` and `gc.sh` ends with `./update.sh "$@"`. `boot.loader.systemd-boot.configurationLimit = 5` on lewis. Restored `flake.lock` to the committed 12-01 pin.
 **Commit:** `bee2eb3`
 

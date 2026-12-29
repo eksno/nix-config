@@ -133,11 +133,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1789870436,
-        "narHash": "sha256-RXhcB8J160V/ZRTErTqRSPEoE4dX4PlndB7bnsXQylA=",
+        "lastModified": 1798455862,
+        "narHash": "sha256-/exWxfz1CtbOVNQBUTVRZtGSEIzl8E5mH6ix5tA8p28=",
         "owner": "startino",
         "repo": "phonetic",
-        "rev": "c730630d338d9b1db02341d559566d4fe5b7f870",
+        "rev": "f57450deb7e000b50fa873af3cc3466ecb70001c",
         "type": "github"
       },
       "original": {
