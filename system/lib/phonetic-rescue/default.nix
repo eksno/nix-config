@@ -4,7 +4,7 @@
 # See FIXES.md "phonetic-long-recording-429".
 { pkgs, ... }:
 let
-  python = pkgs.python312.withPackages (ps: [
+  python = pkgs.python313.withPackages (ps: [
     (ps.toPythonModule pkgs.phonetic)
     ps.httpx
     ps.numpy

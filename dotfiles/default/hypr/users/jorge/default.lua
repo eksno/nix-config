@@ -31,6 +31,8 @@ require("users/jorge/default/monitor")
 require("users/jorge/default/render")
 require("users/jorge/default/startup")
 
--- Phonetic trigger (0.6.10+ uses `phonetic --trigger <profile>`; the old
--- SIGUSR1-via-pidfile mechanism was removed upstream and is silently ignored)
-hl.bind("CTRL + ALT + r", hl.dsp.exec_cmd("phonetic --trigger Migrated"))
+-- Phonetic triggers
+for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
+  hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
+  hl.bind("CTRL + ALT + SHIFT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger screen:" .. profile))
+end
