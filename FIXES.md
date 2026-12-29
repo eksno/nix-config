@@ -2,6 +2,18 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-30 — merged-alpha-wont-build-or-activate-on-lewis
+
+**Symptom:** After merging `origin/alpha` (Jonas's Phonetic 1.1.0 work), the lewis build failed, and then `nixos-rebuild switch` ended with `Failed to run activate script` / `scripts/link-tmux-themes.sh: No such file or directory`, leaving the profile on the new generation but `/run/current-system` on the old one.
+**Affected:** lewis/jorge, `flake.lock` (nixpkgs `cdaea04`, 2026-12-24), `system/lib/dotfiles.nix`, `scripts/prepare-dotfiles.sh`
+**Root cause:** Two separate things. (1) nixpkgs `cdaea04` has packages that fail to build here: `anki`, `proton-vpn`, `gnustep-base` (pulled in by `hardware.enableAllFirmware` -> facetimehd-calibration -> unrar-wrapper -> unar), `waypaper`, `python3.14-doc`, and `wayvr` (our curved-arc-layout patch no longer applies to 26.12.0). (2) The new activation script runs `scripts/link-tmux-themes.sh` from `~/nix-config` and needs the `themes` submodule, so the main checkout must have the merge and `prepare-dotfiles.sh` must have run BEFORE the switch.
+**Investigation:**
+1. Weak Wi-Fi (-83 dBm) caused real download timeouts at the same time, so the build failures were wrongly put down to the network for hours. `grep` also missed the "builder failed" lines because the nix log contains control characters: use `grep -a`.
+2. VPN on/off made no clear difference; moving closer to the router took it from ~150 KB/s to ~2.5 MB/s.
+3. Built from a worktree and switched before merging into `~/nix-config`, following the "switch first, then merge" rule from the 2026-10 lockout. That order is wrong once the activation script calls files in the checkout.
+**Fix:** Built the merge with `--override-input nixpkgs github:nixos/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c` (the nixpkgs already running, ~59 MB instead of ~4 GB), fast-forwarded the checkout, ran `scripts/prepare-dotfiles.sh`, then `nixos-rebuild switch --store-path`. **Not fixed:** the committed lock still points at `cdaea04`, so `./update.sh nolock` fails on lewis until those packages build.
+**Commit:** n/a (no config change; merge is `be508a9`)
+
 ## 2026-12-27 — miracast-black-picture-and-pairing-timeout
 
 **Symptom:** Two stages after the Yaber L1 Pro finally listed in GNOME Network Displays (gnd). (a) Clicking it showed "Error" after ~45 s, three times. (b) Once pairing worked, gnd said "Streaming" but the projector showed a black picture (lamp on, nothing on the wall).
