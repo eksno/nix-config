@@ -12,6 +12,7 @@ import httpx
 import numpy as np
 import soundfile as sf
 
+from .costs import begin, track
 from .clipboard import copy_to_clipboard
 from .config import _config_dir, _load_profiles
 from .history import recordings, prune
@@ -69,7 +70,7 @@ def apply_profile(client, mistral, profile, transcript, note, seconds):
             ],
         },
     )
-    choice = response.raise_for_status().json()["choices"][0]
+    choice = track(response.raise_for_status().json(), model if mistral else "openrouter")["choices"][0]
     if choice.get("finish_reason") in ("length", "max_tokens"):
         raise ValueError("Incomplete response")
     text = choice["message"]["content"].strip()
@@ -77,6 +78,7 @@ def apply_profile(client, mistral, profile, transcript, note, seconds):
 
 
 def recover(path, profile="", chunks=None, *, note="", rerun=False):
+    begin(path, rerun=True)
     service = provider()
     mistral = service == "Mistral"
     token = key("MISTRAL_API_KEY" if mistral else "OPENROUTER_API_KEY")
@@ -126,7 +128,9 @@ def recover(path, profile="", chunks=None, *, note="", rerun=False):
                     },
                     files={"file": ("recording.wav", wav.getvalue(), "audio/wav")},
                 )
-                text = response.raise_for_status().json()["text"]
+                text = track(
+                    response.raise_for_status().json(), "voxtral-small-transcribe-3-1", seconds
+                )["text"]
             else:
                 encoded = base64.b64encode(wav.getvalue()).decode()
                 prompt = (
@@ -158,7 +162,11 @@ def recover(path, profile="", chunks=None, *, note="", rerun=False):
                         ],
                     },
                 )
-                choice = response.raise_for_status().json()["choices"][0]
+                choice = track(
+                    response.raise_for_status().json(),
+                    "voxtral-small-2507" if mistral else "openrouter",
+                    seconds,
+                )["choices"][0]
                 if choice.get("finish_reason") in ("length", "max_tokens"):
                     raise ValueError("Incomplete transcription")
                 text = choice["message"]["content"]

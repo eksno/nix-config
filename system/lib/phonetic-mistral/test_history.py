@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
-from phonetic import history, history_ui, rescue
+from phonetic import costs, history, history_ui, rescue
 
 
 class VoiceHistory(unittest.TestCase):
@@ -24,6 +24,52 @@ class VoiceHistory(unittest.TestCase):
         )
         self.enterContext(patch.object(history, "ROOT", Path(tmp.name) / "state/history"))
         self.audio = np.zeros(16000, dtype=np.float32)
+
+    def test_cost_windows_and_reruns(self):
+        now = 40 * costs.DAY
+        clip = history.save(self.audio, 16000, "Ask")
+        costs.begin(clip.path)
+        with patch("time.time", return_value=now):
+            costs.track({}, "voxtral-small-transcribe-3-1", 60)
+            costs.track(
+                {"usage": {"prompt_tokens": 1000, "completion_tokens": 500}}, "mistral-small-2603"
+            )
+            costs.begin(clip.path, rerun=True)
+            costs.track({"usage": {"cost": 0.002}})
+        for days in (2, 8, 31):
+            with patch("time.time", return_value=now - days * costs.DAY):
+                costs.begin(Path(f"old-{days}"))
+                costs.track({}, "voxtral-mini-transcribe-realtime-3-1", 60)
+        clip.delete()
+        totals, clips = costs.summary(now)
+        for actual, expected in zip(totals, [0.00645, 0.01445, 0.02245]):
+            self.assertAlmostEqual(actual, expected)
+        runs = clips[costs.identity(clip.path)]
+        self.assertEqual(len(runs), 2)
+        self.assertAlmostEqual(runs["original"], 0.00445)
+        with patch.object(history, "ROOT", Path(os.environ["HOME"]) / "other/history"):
+            self.assertEqual(costs.summary(now), ([0, 0, 0], {}))
+
+    def test_import_once(self):
+        import json
+
+        usage = {
+            "model": "voxtral-small-2507",
+            "usage": {"prompt_audio_seconds": 60, "completion_tokens": 100},
+        }
+        row = json.dumps(
+            {
+                "__REALTIME_TIMESTAMP": str(int(time.time() * 1e6)),
+                "MESSAGE": "[transcribe] Response meta: " + json.dumps(usage),
+            }
+        )
+        with patch.object(costs.subprocess, "run") as run:
+            run.return_value.stdout = row.encode()
+            run.return_value.returncode = 0
+            costs.backfill()
+            costs.backfill()
+            run.assert_called_once()
+        self.assertAlmostEqual(costs.summary()[0][0], 0.00403)
 
     def test_failed_and_successful_takes(self):
         q = queue.Queue()
@@ -147,8 +193,12 @@ class VoiceHistory(unittest.TestCase):
         sf.write(saved / "old.wav", self.audio, 16000)
         clip = history.save(self.audio, 16000, "Clean Dictation")
         clip.update("Ready", "Find this sentence")
+        costs.begin(clip.path)
+        costs.track({}, "voxtral-small-transcribe-3-1", 60)
         root = history_ui.tk.Tk()
         view = history_ui.History(root)
+        self.assertIn("30d  $0.00400", view.totals.get())
+        self.assertIn("$0.00400", view.list.item(view.list.focus(), "values"))
         self.addCleanup(view.close)
         root.update()
         self.assertEqual(len(view.visible), 2)

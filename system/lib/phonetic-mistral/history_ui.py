@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 from .clipboard import copy_to_clipboard
 from .history import prune, recordings
+from . import costs
 from .rescue import provider, recover
 
 BG, PANEL, TEXT, MUTED, ACCENT = "#141720", "#212632", "#f1f4fa", "#abb6ca", "#88e1cd"
@@ -26,7 +27,7 @@ class History:
     def __init__(self, root):
         self.root = root
         root.title("Phonetic • Voice history")
-        root.geometry("860x685")
+        root.geometry("940x730")
         root.minsize(800, 535)
         root.configure(bg=BG, padx=22, pady=16)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -67,6 +68,16 @@ class History:
         profiles.bind("<Return>", self.edit_profiles)
         profiles.pack(side="right")
         root.bind("<Control-p>", self.edit_profiles)
+        meter = tk.Frame(root, bg=BG)
+        meter.pack(fill="x", pady=(10, 0))
+        tk.Label(
+            meter, text="Estimated spend  ·  This Phonetic instance", bg=BG, fg=MUTED, font=("Sans", 10)
+        ).pack(side="left")
+        self.totals = tk.StringVar()
+        tk.Label(meter, textvariable=self.totals, bg=BG, fg=ACCENT, font=("Sans", 11, "bold")).pack(
+            side="right"
+        )
+        self.charges = {}
         search = tk.Frame(root, bg=PANEL, padx=10, pady=7)
         search.pack(fill="x", pady=12)
         tk.Label(search, text="Type to search   ·   Ctrl+F", bg=PANEL, fg=MUTED).pack(side="left")
@@ -121,7 +132,14 @@ class History:
         )
         body = tk.Frame(root, bg=BG)
 
-        columns = {"Recorded": 138, "Profile": 135, "Length": 70, "Status": 98, "Preview": 285}
+        columns = {
+            "Recorded": 138,
+            "Profile": 135,
+            "Length": 70,
+            "Status": 98,
+            "Est. cost": 105,
+            "Preview": 285,
+        }
         self.list = ttk.Treeview(
             body, columns=list(columns), show="headings", selectmode="browse", height=7
         )
@@ -138,6 +156,8 @@ class History:
         self.versions.pack(fill="x", pady=(5, 0))
         self.version = tk.Label(self.versions, bg=BG, fg=ACCENT)
         self.version.pack(side="left")
+        self.breakdown = tk.Label(self.versions, bg=BG, fg=MUTED)
+        self.breakdown.pack(side="left", padx=10)
         self.switch = tk.Button(
             self.versions,
             relief="flat",
@@ -317,12 +337,24 @@ class History:
         self.preview.yview_scroll(delta, "pages")
         return "break"
 
+    def update_costs(self):
+        totals, charges = costs.summary()
+        self.totals.set(
+            "     ".join(
+                f"{days}d  {costs.dollars(amount)}" for days, amount in zip(costs.WINDOWS, totals)
+            )
+        )
+        changed = self.charges != charges
+        self.charges = charges
+        return changed
+
     def refresh(self):
+        changed = self.update_costs()
         clips = recordings()
         for clip in clips:
             if not clip.managed and clip.path in self.recovered:
                 clip.update("Rescued", self.recovered[clip.path])
-        if clips != getattr(self, "clips", None):
+        if changed or clips != getattr(self, "clips", None):
             self.clips = clips
             self.populate()
         self.refresh_timer = self.root.after(2500, self.refresh)
@@ -335,7 +367,11 @@ class History:
         for i, clip in enumerate(self.clips):
             date = datetime.fromtimestamp(clip.when).strftime("%b %d  %H:%M:%S")
             preview = " ".join(clip.latest.split()) or (clip.path.name if not clip.managed else "—")
-            fields = (date, clip.profile, duration(clip.seconds), clip.status, preview[:120])
+            runs = self.charges.get(costs.identity(clip.path), {})
+            cost = costs.dollars(
+                sum(runs.values()) if runs else 0 if clip.status == "No speech" else None
+            )
+            fields = (date, clip.profile, duration(clip.seconds), clip.status, cost, preview[:120])
             if self.query.get().casefold() not in " ".join(fields + (clip.text, clip.rerun)).casefold():
                 continue
             iid = str(i)
@@ -374,6 +410,14 @@ class History:
             self.switch.pack(side="right")
         else:
             self.switch.pack_forget()
+        runs = self.charges.get(costs.identity(clip.path), {}) if clip else {}
+        details = []
+        if "original" in runs:
+            details.append("Original " + costs.dollars(runs["original"]))
+        repeats = [v for k, v in runs.items() if k != "original"]
+        if repeats:
+            details.append(f"Reruns ({len(repeats)}) {costs.dollars(sum(repeats))}")
+        self.breakdown.config(text="   ·   ".join(details))
         self.version.config(
             text=(
                 "Latest rerun"
@@ -570,6 +614,7 @@ class History:
         if not self.results.empty():
             clip, error = self.results.get()
             self.busy = False
+            self.update_costs()
             if not error:
                 if self.current and self.current.path == clip.path:
                     self.original = False
@@ -624,6 +669,7 @@ def open_history():
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
         if not claim_window(channel):
             return
+        threading.Thread(target=costs.backfill, daemon=True).start()
         root = tk.Tk()
         view = History(root)
 

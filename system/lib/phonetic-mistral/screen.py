@@ -6,6 +6,8 @@ import os
 import subprocess
 
 import httpx
+import uuid
+from . import costs, history
 
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="screen")
 
@@ -25,12 +27,16 @@ def capture(display, instance):
 
 
 def start_capture(display, instance, cfg, ask):
+    take_id = uuid.uuid4().hex
     def read():
+        costs.begin(history.ROOT / f"take-{take_id}.wav")
         frame = capture(display, instance)
         if ask:
             return frame
         return with_screen(cfg, "Which names in the main content might be misheard? List spellings in priority order.", frame)
-    return _pool.submit(read)
+    future = _pool.submit(read)
+    future.take_id = take_id
+    return future
 
 
 def with_screen(cfg, text, frame):
@@ -60,7 +66,7 @@ def with_screen(cfg, text, frame):
                           json=payload, timeout=15)
     if not response.is_success:
         raise RuntimeError(f"Screen context unavailable ({response.status_code})")
-    choice = response.json()["choices"][0]
+    choice = costs.track(response.json(), payload["model"])["choices"][0]
     if cfg.answer_question and choice.get("finish_reason") != "stop":
         raise ValueError("Incomplete screen response")
     return choice["message"]["content"].strip()

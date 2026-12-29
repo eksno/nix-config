@@ -98,10 +98,10 @@ def prune():
             continue
 
 
-def save(audio, rate, profile):
+def save(audio, rate, profile, take_id=None):
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     ROOT.chmod(0o700)
-    path = ROOT / f"take-{uuid.uuid4().hex}.wav"
+    path = ROOT / f"take-{take_id or uuid.uuid4().hex}.wav"
     with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as tmp:
         sf.write(tmp, audio, rate, format="WAV", subtype="PCM_16")
     os.replace(tmp.name, path)
@@ -114,11 +114,13 @@ def save(audio, rate, profile):
 class RecordingQueue:
     """Associate the final message, including timeouts, with its own recording."""
 
-    def __init__(self, queue, audio, rate, profile):
+    def __init__(self, queue, audio, rate, profile, take_id=None):
         self.queue = queue
         self.clip = None
         try:
-            self.clip = save(audio, rate, profile)
+            from .costs import begin
+            self.clip = save(audio, rate, profile, take_id)
+            begin(self.clip.path)
         except Exception as exc:
             print(f"Voice history unavailable: {type(exc).__name__}")
 

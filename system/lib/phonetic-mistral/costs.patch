@@ -1,0 +1,70 @@
+--- a/phonetic/transcribe.py
++++ b/phonetic/transcribe.py
+@@ -9,6 +9,7 @@
+ import soundfile as sf
+
+ from .config import Config
++from .costs import track
+ from .speech_guard import deadline, token_limit, checked, ExcessiveTranscript
+
+ # Write the last recorded WAV here so we can verify audio capture independently
+@@ -118,8 +119,7 @@
+             msg = resp.text
+         raise RuntimeError(f"Mistral {resp.status_code}: {msg}")
+     data = resp.json()
+-    meta = {k: v for k, v in data.items() if k != "choices"}
+-    print(f"[{tag}] Response meta: {json.dumps(meta)}")
++    # Usage is recorded locally after validation.
+     err = data.get("error")
+     if err:
+         code = err.get("code", resp.status_code) if isinstance(err, dict) else resp.status_code
+@@ -265,7 +265,7 @@
+             },
+             json=payload,
+         )
+-        data = _parse_response(resp, "transcribe")
++        data = track(_parse_response(resp, "transcribe"), cfg.model, duration)
+         text = _chat_text(data, "transcribe")
+         print(f"[transcribe] Transcription ({len(text)} chars): {text[:200]!r}")
+         return text
+@@ -319,7 +319,7 @@
+                 data=form,
+                 files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+             )
+-            data = _parse_response(resp, "asr")
++            data = track(_parse_response(resp, "asr"), cfg.asr_model, len(audio) / sample_rate)
+             text = data.get("text", "") or ""
+             print(f"[asr] Transcript ({len(text)} chars): {text[:200]!r}")
+             return text
+@@ -353,7 +353,7 @@
+             },
+             json=payload,
+         )
+-        data = _parse_response(resp, "asr")
++        data = track(_parse_response(resp, "asr"), cfg.asr_model, len(audio) / sample_rate)
+         text = _chat_text(data, "asr")
+         print(f"[asr] Transcript ({len(text)} chars): {text[:200]!r}")
+         return text
+@@ -393,7 +393,7 @@
+             },
+             json=payload,
+         )
+-        data = _parse_response(resp, "format")
++        data = track(_parse_response(resp, "format"), cfg.format_model)
+         text = _chat_text(data, "format")
+         print(f"[format] Formatted ({len(text)} chars)")
+         return text
+--- a/phonetic/app.py
++++ b/phonetic/app.py
+@@ -642,7 +642,10 @@
+         built-in defaults filling any blanks. There is no global model anymore.
+         """
+         from .history import RecordingQueue
+-        messages = RecordingQueue(self._msg_queue, audio, sample_rate, profile_id)
++        messages = RecordingQueue(self._msg_queue, audio, sample_rate, profile_id, getattr(frame, "take_id", None))
++        if live:
++            from .costs import track
++            track({}, "voxtral-mini-transcribe-realtime-3-1", len(audio) / sample_rate)
+         from .constants import DEFAULT_MODEL, DEFAULT_SYSTEM_PROMPT
+         try:
+             window = speech_window(audio, sample_rate)

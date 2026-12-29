@@ -21,7 +21,10 @@ let
   legacy = pkgs.phonetic.overridePythonAttrs (old: {
     patches = [ ./legacy-history.patch ];
     postPatch = (old.postPatch or "") + ''
+      cp ${./costs.py} phonetic/costs.py
       cp ${./history.py} phonetic/history.py
+      substituteInPlace phonetic/transcribe.py --replace-fail \
+        'print(f"[{tag}] Response meta: {json.dumps(meta)}")' 'from .costs import track; track(data)'
       substituteInPlace phonetic/app.py --replace-fail \
         'self._resolve_profile(profile_id).id' \
         'self._resolve_profile("Migrated" if profile_id == "r" else profile_id).id'
@@ -70,6 +73,7 @@ in
       ./mistral.patch
       ./history.patch
       ./profiles.patch
+      ./costs.patch
     ];
     dependencies =
       old.dependencies
@@ -90,6 +94,7 @@ in
         substituteInPlace phonetic/config.py --replace-fail \
           'return _config_dir() / "profiles.json"' 'return Path("${./profiles.json}")'
       ''}
+      cp ${./costs.py} phonetic/costs.py
       cp ${./history.py} phonetic/history.py
       substituteInPlace phonetic/app.py --replace-fail \
         '@legacy@' '${legacy}/bin/phonetic'
