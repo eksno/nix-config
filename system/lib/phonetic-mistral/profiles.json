@@ -2,7 +2,7 @@
   "profiles": [
     {
       "name": "Raw Dictation",
-      "hotkey": "<ctrl>+<alt>+f",
+      "hotkey": "<ctrl>+<alt>+r",
       "model": "voxtral-small-2507",
       "asr_model": "realtime:voxtral-mini-transcribe-realtime-3-1",
       "format_model": "raw",
@@ -10,7 +10,7 @@
     },
     {
       "name": "Translate",
-      "hotkey": "<ctrl>+<alt>+g",
+      "hotkey": "<ctrl>+<alt>+t",
       "model": "voxtral-small-2507",
       "asr_model": "",
       "format_model": "",
@@ -18,7 +18,7 @@
     },
     {
       "name": "Chat Message",
-      "hotkey": "<ctrl>+<alt>+c",
+      "hotkey": "<ctrl>+<alt>+m",
       "model": "voxtral-small-2507",
       "asr_model": "",
       "format_model": "",
@@ -26,7 +26,7 @@
     },
     {
       "name": "Clean Dictation",
-      "hotkey": "<ctrl>+<alt>+r",
+      "hotkey": "<ctrl>+<alt>+c",
       "model": "voxtral-small-2507",
       "asr_model": "",
       "format_model": "",
@@ -34,7 +34,7 @@
     },
     {
       "name": "Ask",
-      "hotkey": "<ctrl>+<alt>+l",
+      "hotkey": "<ctrl>+<alt>+a",
       "model": "voxtral-small-2507",
       "asr_model": "voxtral-small-transcribe-3-1",
       "format_model": "mistral-small-2603",

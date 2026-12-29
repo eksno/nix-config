@@ -23,7 +23,10 @@ swap(r'^        self\._notify\(.*"Recording started", "low", persist=True\)$',
      '        self._notify(one_take.started(profile, locals().get("screen")), '
      '"low", persist=True, replace=True)')
 swap(r'self\._notify\("Trigger points at a profile that no longer exists — "\n\s+"not recording", "critical"\)',
-     'self._notify("This shortcut needs a Mistral key. Ctrl+Alt+R works without one."\n'
+     'self._notify("This shortcut needs a Mistral key. Ctrl+Alt+C works without one."\n'
      '                         if not getattr(self._cfg, "mistral_api_key", "")\n'
      '                         else "This shortcut points at a deleted profile. Not recording.", "normal")')
+# The old engine has one profile. Clean and Raw both use it until a key is set.
+source = source.replace('"Migrated" if profile_id == "r" else',
+                        '"Migrated" if profile_id in ("c", "r") else')
 path.write_text(source)

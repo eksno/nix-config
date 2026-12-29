@@ -31,7 +31,8 @@ require("users/jorge/default/monitor")
 require("users/jorge/default/render")
 require("users/jorge/default/startup")
 
--- Phonetic triggers
+-- Phonetic triggers: Clean, Raw, Message, Translate, Ask, History.
+-- Letters must match the hotkeys in system/lib/phonetic-mistral/profiles.json.
 hl.window_rule({
   name = "phonetic-history",
   match = { class = "^Tk$", title = "^Phonetic • Voice history$" },
@@ -40,7 +41,7 @@ hl.window_rule({
 })
 hl.bind("CTRL + ALT + h", hl.dsp.exec_cmd("phonetic history"))
 hl.bind("CTRL + ALT + escape", hl.dsp.exec_cmd("phonetic --trigger cancel"))
-for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
+for _, profile in ipairs({ "c", "r", "m", "t", "a" }) do
   hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
   hl.bind("CTRL + ALT + SHIFT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger screen:" .. profile))
 end
