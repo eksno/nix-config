@@ -69,6 +69,7 @@ in
     patches = [
       ./mistral.patch
       ./history.patch
+      ./profiles.patch
     ];
     dependencies =
       old.dependencies
@@ -77,6 +78,8 @@ in
         onnxruntime
       ]);
     postPatch = ''
+      cp ${./profile_editor.py} phonetic/profile_editor.py
+      cp ${./profile_settings.py} phonetic/profile_settings.py
       cp ${./history_ui.py} phonetic/history_ui.py
       cp ${./rescue.py} phonetic/rescue.py
       cp ${./dictation.py} phonetic/dictation.py
@@ -92,7 +95,12 @@ in
         '@legacy@' '${legacy}/bin/phonetic'
       python -m compileall -q phonetic
     '';
+    preFixup = old.preFixup + ''
+      makeWrapperArgs+=(--prefix PATH : ${pkgs.mpv-unwrapped}/bin)
+    '';
     postInstall = old.postInstall + ''
+      mkdir -p $out/share/applications
+      substitute ${./phonetic.desktop} $out/share/applications/phonetic.desktop --replace-fail '@out@' "$out"
       cp phonetic/silero_vad.onnx $out/${pkgs.python313.sitePackages}/phonetic/
     '';
   });

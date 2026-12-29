@@ -17,7 +17,11 @@ class VoiceHistory(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.enterContext(patch.dict(os.environ, HOME=tmp.name, MISTRAL_API_KEY="fake"))
+        self.enterContext(
+            patch.dict(
+                os.environ, HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/config", MISTRAL_API_KEY="fake"
+            )
+        )
         self.enterContext(patch.object(history, "ROOT", Path(tmp.name) / "state/history"))
         self.audio = np.zeros(16000, dtype=np.float32)
 
@@ -67,6 +71,53 @@ class VoiceHistory(unittest.TestCase):
             self.assertEqual(worker._msg_queue.get_nowait(), ("transcription_done", "Hello"))
             self.assertEqual(history.recordings()[0].text, "Hello")
 
+    @unittest.skipUnless(os.getenv("DISPLAY"), "requires Xvfb")
+    def test_edit_profile(self):
+        from phonetic import profile_editor, profile_settings, config
+        import json
+
+        folder = config._config_dir()
+        folder.mkdir(parents=True)
+        (folder / "profiles.json").write_text(Path("profiles.json").read_text())
+        root = history_ui.tk.Tk()
+        self.addCleanup(root.destroy)
+        root.update()
+        editor = profile_editor.Editor(root)
+        root.update()
+        editor.prompt.focus_force()
+        root.update()
+        editor.prompt.event_generate("<Control-Key-4>")
+        root.update()
+        self.assertEqual(editor.index, 3)
+        editor.prompt.delete("1.0", "end")
+        editor.prompt.insert("1.0", "Use short sentences.")
+        editor.words.insert("1.0", "Voxtral, Hyprland")
+        editor.shared.insert("1.0", "Phonetic, voxtral")
+        editor.prompt.event_generate("<Control-s>")
+        root.update()
+        profile, words = profile_settings.effective(config._load_profiles()[3])
+        self.assertEqual(profile.system_prompt, "Use short sentences.")
+        self.assertEqual(words, ["Voxtral", "Hyprland", "Phonetic"])
+        self.assertEqual(
+            profile_settings.effective(config._load_profiles()[0])[1], ["Phonetic", "voxtral"]
+        )
+        editor.prompt.event_generate("<Escape>")
+        root.update()
+        self.assertFalse(editor.window.winfo_exists())
+        clip = history.save(self.audio, 16000, profile.name)
+        with patch.object(rescue.httpx, "Client") as client:
+            post = client.return_value.__enter__.return_value.post
+            post.return_value.raise_for_status.return_value.json.return_value = {
+                "text": "hello",
+                "choices": [{"message": {"content": "Hello"}}],
+            }
+            self.assertEqual(rescue.recover(clip.path, profile.name, note="Include a date"), "Hello")
+            self.assertEqual(post.call_count, 2)
+            prompt = post.call_args.kwargs["json"]["messages"][0]["content"]
+            for phrase in ["Use short sentences.", "Include a date", "Hyprland"]:
+                self.assertIn(phrase, prompt)
+            self.assertNotIn("Include a date", json.dumps(profile_settings.read()))
+
     def test_provider(self):
         clip = history.save(self.audio, 16000, "Ask")
         with patch.object(rescue.httpx, "Client") as client:
@@ -92,14 +143,63 @@ class VoiceHistory(unittest.TestCase):
         root.update()
         self.assertEqual(view.current.path, clip.path)
         with patch.object(history_ui.subprocess, "Popen") as player:
-            view.play()
-            player.assert_called_once_with(["pw-play", str(clip.path)])
-            view.stop()
+            player.return_value.poll.return_value = None
+            view.list.focus_force()
+            root.update()
+
+            def key(sequence):
+                root.focus_get().event_generate(sequence)
+                root.update()
+
+            key("<space>")
+            self.assertEqual(player.call_args.args[0][-1], str(clip.path))
+            key("<space>")
             player.return_value.terminate.assert_called_once()
+            key("<Right>")
+            self.assertIn("--start=0.750", player.call_args.args[0])
+            key("<Left>")
+            self.assertIn("--start=0.000", player.call_args.args[0])
+            key("<Escape>")
+            self.assertEqual(len(view.visible), 2)
+            key("<Down>")
+            self.assertFalse(view.current.managed)
+            key("<Up>")
+            self.assertEqual(view.current.path, clip.path)
+            key("<KeyPress-s>")
+            self.assertEqual(view.query.get(), "s")
+            key("<Control-f>")
+            self.assertEqual(root.focus_get(), view.entry)
+            key("<Down>")
+            self.assertEqual(root.focus_get(), view.list)
+            key("<Escape>")
+            key("<Tab>")
+            self.assertEqual(root.focus_get(), view.play_btn)
+            view.list.focus_force()
+            root.update()
         with patch.object(history_ui, "recover", return_value="Recovered"), patch.object(
             history_ui, "copy_to_clipboard"
         ) as copy:
-            view.rescue()
+            with patch.object(history_ui, "recover", return_value="Revised") as call:
+                key("<Control-Return>")
+                self.assertIsInstance(root.focus_get(), history_ui.tk.Entry)
+                root.focus_get().insert(0, "spell it Phonetic")
+                key("<Escape>")
+                call.assert_not_called()
+                key("<Control-Return>")
+                root.focus_get().insert(0, "spell it Phonetic")
+                key("<Return>")
+                until = time.monotonic() + 3
+                while view.busy and time.monotonic() < until:
+                    root.update()
+                    time.sleep(0.02)
+                call.assert_called_once_with(clip.path, clip.profile, note="spell it Phonetic")
+                self.assertNotIn("spell it Phonetic", clip.path.with_suffix(".json").read_text())
+                copy.assert_called_once_with("Revised")
+                copy.reset_mock()
+                key("<Control-c>")
+                copy.assert_called_once_with("Revised")
+                copy.reset_mock()
+            key("<Return>")
             until = time.monotonic() + 3
             while view.busy and time.monotonic() < until:
                 root.update()
@@ -108,7 +208,7 @@ class VoiceHistory(unittest.TestCase):
             self.assertEqual(history.recordings(False)[0].text, "Recovered")
         view.query.set("Clean Dictation")
         with patch.object(history_ui.messagebox, "askyesno", return_value=True):
-            view.delete()
+            key("<Delete>")
         self.assertFalse(history.recordings(False))
         self.assertTrue((saved / "old.wav").exists())
 

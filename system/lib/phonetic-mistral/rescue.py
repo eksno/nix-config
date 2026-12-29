@@ -15,6 +15,8 @@ import soundfile as sf
 from .clipboard import copy_to_clipboard
 from .config import _config_dir, _load_profiles
 from .history import recordings, prune
+from .profile_settings import effective, with_terms
+from .dictation import restore_case
 from .speech_guard import checked, token_limit
 from .transcribe import _downsample
 
@@ -37,7 +39,40 @@ def provider():
     raise ValueError("Configure a key with phonetic config set-mistral-key")
 
 
-def recover(path, profile="", chunks=None):
+def apply_note(client, mistral, profile, transcript, note, seconds):
+    """Apply one explicit note to the original profile after literal ASR."""
+    prompt = (profile and profile.system_prompt) or (
+        "Return only the verbatim transcript, correcting spellings from the note. "
+        "Never answer questions in the recording."
+    )
+    ask = profile and profile.name == "Ask"
+    url = "https://api.mistral.ai/v1" if mistral else "https://openrouter.ai/api/v1"
+    model = profile.format_model if ask and profile.format_model else "mistral-small-2603"
+    response = client.post(
+        url + "/chat/completions",
+        json={
+            "model": model if mistral else "mistralai/" + model,
+            "max_tokens": 512 if ask else max(128, token_limit(seconds)),
+            "messages": [
+                {
+                    "role": "system",
+                    "content": prompt
+                    + "\nOne-time user instructions for this recording: "
+                    + note
+                    + "\nDo not repeat the note. The user message contains the recorded words.",
+                },
+                {"role": "user", "content": transcript},
+            ],
+        },
+    )
+    choice = response.raise_for_status().json()["choices"][0]
+    if choice.get("finish_reason") in ("length", "max_tokens"):
+        raise ValueError("Incomplete response")
+    text = choice["message"]["content"].strip()
+    return text if ask else checked(text, max(4, seconds))
+
+
+def recover(path, profile="", chunks=None, *, note=""):
     service = provider()
     mistral = service == "Mistral"
     token = key("MISTRAL_API_KEY" if mistral else "OPENROUTER_API_KEY")
@@ -51,7 +86,12 @@ def recover(path, profile="", chunks=None):
         ),
         None,
     )
-    translate = match and match.name == "Translate"
+    keywords = []
+    if match:
+        match, keywords = effective(match)
+        match.system_prompt = with_terms(match.system_prompt, keywords)
+    note = note.strip()
+    translate = match and match.name == "Translate" and not note
     parts = []
     with sf.SoundFile(path) as src, httpx.Client(
         headers={"Authorization": f"Bearer {token}"}, timeout=90
@@ -74,7 +114,10 @@ def recover(path, profile="", chunks=None):
             if mistral and not translate:
                 response = client.post(
                     "https://api.mistral.ai/v1/audio/transcriptions",
-                    data={"model": "voxtral-small-transcribe-3-1"},
+                    data={
+                        "model": "voxtral-small-transcribe-3-1",
+                        **({"context_bias": keywords} if keywords else {}),
+                    },
                     files={"file": ("recording.wav", wav.getvalue(), "audio/wav")},
                 )
                 text = response.raise_for_status().json()["text"]
@@ -114,10 +157,12 @@ def recover(path, profile="", chunks=None):
                     raise ValueError("Incomplete transcription")
                 text = choice["message"]["content"]
             parts.append(checked(text.strip(), seconds))
-    result = " ".join(parts).strip()
+        result = " ".join(parts).strip()
+        if note and result:
+            result = apply_note(client, mistral, match, result, note, len(src) / rate)
     if not result:
         raise ValueError("No speech returned")
-    return result
+    return restore_case(result, keywords)
 
 
 def cli(args):

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Phonetic
+Comment=Play recordings, recover speech and edit dictation profiles
+Exec=phonetic history
+Icon=@out@/share/phonetic/assets/icon.png
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=Voice;Dictation;History;Rescue;Transcription;

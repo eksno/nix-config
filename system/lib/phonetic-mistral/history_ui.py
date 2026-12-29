@@ -23,19 +23,20 @@ class History:
     def __init__(self, root):
         self.root = root
         root.title("Phonetic • Voice history")
-        root.geometry("860x640")
-        root.minsize(720, 510)
+        root.geometry("860x685")
+        root.minsize(800, 535)
         root.configure(bg=BG, padx=22, pady=16)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.option_add("*highlightThickness", 0)
         self.player = None
+        self.offset = 0.0
         self.busy = False
         self.results = queue.Queue()
         self.visible = {}
         self.current = None
         self.recovered = {}
         try:
-            self.help = f"Rescue sends only the selected audio to {provider()}."
+            self.help = f"Rescue sends the selected audio to {provider()}. Add note also sends your instructions."
         except ValueError as exc:
             self.help = str(exc)
         self.query = tk.StringVar()
@@ -46,16 +47,34 @@ class History:
         tk.Label(header, text="Voice history", font=("Sans", 18, "bold"), bg=BG, fg=TEXT).pack(
             side="left"
         )
-        tk.Label(header, text="PHONETIC", font=("Sans", 10, "bold"), bg=BG, fg=ACCENT).pack(side="right")
+        profiles = tk.Button(
+            header,
+            text="Profiles   Ctrl+P",
+            command=self.edit_profiles,
+            bg=PANEL,
+            fg=ACCENT,
+            relief="flat",
+            padx=14,
+            pady=7,
+            highlightcolor=ACCENT,
+            highlightbackground=BG,
+            highlightthickness=2,
+        )
+        profiles.bind("<Return>", self.edit_profiles)
+        profiles.pack(side="right")
+        root.bind("<Control-p>", self.edit_profiles)
         search = tk.Frame(root, bg=PANEL, padx=10, pady=7)
         search.pack(fill="x", pady=12)
-        tk.Label(search, text="Search", bg=PANEL, fg=MUTED).pack(side="left")
+        tk.Label(search, text="Type to search   ·   Ctrl+F", bg=PANEL, fg=MUTED).pack(side="left")
         self.entry = tk.Entry(
             search,
             textvariable=self.query,
             bg=PANEL,
             fg=TEXT,
             insertbackground=ACCENT,
+            highlightthickness=2,
+            highlightcolor=ACCENT,
+            highlightbackground=PANEL,
             relief="flat",
             font=("Sans", 11),
         )
@@ -73,7 +92,11 @@ class History:
             borderwidth=0,
             font=("Sans", 10),
         )
-        style.map("Treeview", background=[("selected", "#284b50")], foreground=[("selected", TEXT)])
+        style.map(
+            "Treeview",
+            background=[("selected", "focus", "#285d60"), ("selected", "#39455b")],
+            foreground=[("selected", TEXT)],
+        )
         style.configure(
             "Treeview.Heading",
             background=PANEL,
@@ -101,7 +124,7 @@ class History:
         for name, width in columns.items():
             self.list.heading(name, text=name, anchor="w")
             self.list.column(name, width=width, stretch=name == "Preview", minwidth=45)
-        scroll = ttk.Scrollbar(body, command=self.list.yview)
+        scroll = ttk.Scrollbar(body, command=self.list.yview, takefocus=False)
         self.list.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.list.pack(fill="both", expand=True)
@@ -118,9 +141,12 @@ class History:
             relief="flat",
             font=("Sans", 11),
             state="disabled",
+            takefocus=False,
         )
         self.preview.pack(fill="x", pady=(10, 0))
-        ttk.Progressbar(root, variable=self.progress, maximum=1).pack(fill="x")
+        bar = ttk.Progressbar(root, variable=self.progress, maximum=1, takefocus=False)
+        bar.pack(fill="x")
+        bar.bind("<Button-1>", lambda e: self.seek(fraction=e.x / max(1, bar.winfo_width())))
         controls = tk.Frame(root, bg=BG)
         controls.pack(fill="x", pady=(12, 6))
 
@@ -131,7 +157,10 @@ class History:
                 command=command,
                 relief="flat",
                 bd=0,
-                padx=14,
+                highlightthickness=2,
+                highlightcolor=TEXT,
+                highlightbackground=BG,
+                padx=11,
                 pady=8,
                 bg=ACCENT if primary else PANEL,
                 fg=BG if primary else TEXT,
@@ -139,33 +168,131 @@ class History:
                 font=("Sans", 10, "bold"),
             )
             btn.pack(side=side, padx=(0, 6))
+            btn.bind("<Return>", lambda _: self.invoke(btn))
+            btn.bind("<KP_Enter>", lambda _: self.invoke(btn))
             return btn
 
         self.play_btn = button("Play   Space", self.play)
-        self.copy_btn = button("Copy text", self.copy)
+        self.copy_btn = button("Copy   Ctrl+C", self.copy)
         self.remove = button("Delete", self.delete)
-        self.rescue_btn = button("Rescue & copy   ↵", self.rescue, "right", True)
+        self.note_btn = button("Add note   Ctrl+Enter", self.add_note)
+        self.rescue_btn = button("Rescue & copy   Enter", self.rescue, "right", True)
+        tk.Label(
+            root,
+            text="↑ ↓  Browse     ← →  Skip 5s     Space  Play / pause     Enter  Rescue     Esc  Clear / close",
+            bg=BG,
+            fg=TEXT,
+            anchor="w",
+            font=("Sans", 10),
+        ).pack(fill="x", pady=(0, 4))
         tk.Label(root, textvariable=self.status, bg=BG, fg=ACCENT, anchor="w").pack(fill="x")
         tk.Label(
             root,
-            text="Local history   •   Last 100 takes, up to 7 days or 512 MB   •   Esc closes",
+            text="Local history   •   Last 100 takes, up to 7 days or 512 MB",
             bg=BG,
             fg=MUTED,
             anchor="w",
             font=("Sans", 9),
         ).pack(fill="x")
         body.pack(fill="both", expand=True, before=self.preview)
-        root.bind("<Escape>", self.close)
-        root.bind("<Return>", self.rescue)
-        root.bind("<Control-f>", lambda _: self.entry.focus_set())
-        self.entry.bind("<Down>", lambda _: self.list.focus_set())
+        root.bind("<Escape>", self.escape)
+        root.bind("<Control-f>", self.search)
+        for widget in (
+            self.list,
+            self.entry,
+            self.play_btn,
+            self.copy_btn,
+            self.remove,
+            self.note_btn,
+            self.rescue_btn,
+        ):
+            widget.bind("<Control-Return>", self.add_note)
+            widget.bind("<Control-KP_Enter>", self.add_note)
+        for widget in (self.entry, self.list):
+            widget.bind("<Return>", self.rescue)
+            widget.bind("<KP_Enter>", self.rescue)
+        self.entry.bind("<Down>", self.focus_results)
+        self.entry.bind("<Up>", self.focus_results)
+        self.list.bind("<KeyPress>", self.type_to_search)
+        self.list.bind("<slash>", self.search)
+        self.list.bind("<BackSpace>", self.backspace)
         self.list.bind("<space>", self.play)
+        self.list.bind("<Left>", lambda _: self.seek(-5))
+        self.list.bind("<Right>", lambda _: self.seek(5))
         self.list.bind("<Delete>", self.delete)
         self.list.bind("<Control-c>", self.copy)
+        for key, delta in (
+            ("Up", -1),
+            ("Down", 1),
+            ("Home", -100000),
+            ("End", 100000),
+            ("Prior", -7),
+            ("Next", 7),
+        ):
+            self.list.bind("<" + key + ">", lambda _, step=delta: self.move(step))
+        for key, delta in (("Prior", -1), ("Next", 1)):
+            self.list.bind("<Shift-" + key + ">", lambda _, step=delta: self.scroll_preview(step))
         self.list.focus_set()
         prune()
         self.refresh()
         self.poll()
+
+    def edit_profiles(self, event=None):
+        from .profile_editor import Editor
+
+        self.stop()
+        try:
+            editor = Editor(self.root, self.current.profile if self.current else "")
+            self.root.wait_window(editor.window)
+        except (ValueError, OSError):
+            self.status.set("Cannot read profile settings.")
+        self.list.focus_set()
+        return "break"
+
+    def invoke(self, button):
+        button.invoke()
+        return "break"
+
+    def search(self, event):
+        self.entry.focus_set()
+        self.entry.select_range(0, "end")
+        self.entry.icursor("end")
+        return "break"
+
+    def focus_results(self, event):
+        self.list.focus_set()
+        return "break"
+
+    def type_to_search(self, event):
+        if event.char and event.char.isprintable() and not event.state & (4 | 8 | 64):
+            self.query.set(self.query.get() + event.char)
+            return "break"
+
+    def backspace(self, event):
+        self.query.set(self.query.get()[:-1])
+        return "break"
+
+    def escape(self, event):
+        if self.query.get() or self.root.focus_get() == self.entry:
+            self.query.set("")
+            self.list.focus_set()
+        else:
+            self.close()
+        return "break"
+
+    def move(self, delta):
+        rows = self.list.get_children()
+        if rows:
+            pos = self.list.index(self.list.focus()) if self.list.focus() else 0
+            iid = rows[max(0, min(pos + delta, len(rows) - 1))]
+            self.list.selection_set(iid)
+            self.list.focus(iid)
+            self.list.see(iid)
+        return "break"
+
+    def scroll_preview(self, delta):
+        self.preview.yview_scroll(delta, "pages")
+        return "break"
 
     def refresh(self):
         clips = recordings()
@@ -203,6 +330,8 @@ class History:
     def select(self, event=None):
         selection = self.list.selection()
         clip = self.visible.get(selection[0]) if selection else None
+        if event is not None and clip == self.current:
+            return
         if clip != self.current:
             self.stop()
         self.current = clip
@@ -226,12 +355,13 @@ class History:
             (self.copy_btn, clip and clip.text),
             (self.remove, clip and clip.managed and not self.busy),
             (self.rescue_btn, clip and not self.busy),
+            (self.note_btn, clip and not self.busy),
         ):
             btn.config(state="normal" if enabled else "disabled")
         if not self.busy:
             self.status.set(self.help)
 
-    def stop(self):
+    def stop(self, reset=True):
         if self.player:
             self.player.terminate()
             try:
@@ -240,17 +370,41 @@ class History:
                 self.player.kill()
                 self.player.wait()
             self.player = None
-        self.progress.set(0)
-        self.play_btn.config(text="Play   Space")
+        if reset:
+            self.offset = 0.0
+            self.progress.set(0)
+        self.play_btn.config(text="Play   Space" if not self.offset else "Resume   Space")
+
+    def position(self):
+        return time.monotonic() - self.started if self.player else self.offset
+
+    def seek(self, delta=0, fraction=None):
+        if self.current:
+            target = self.position() + delta if fraction is None else fraction * self.current.seconds
+            self.stop()
+            self.offset = max(0, min(target, self.current.seconds - 0.25))
+            self.play()
+        return "break"
 
     def play(self, event=None):
         if self.player:
-            self.stop()
+            self.offset = self.position()
+            self.stop(reset=False)
         elif self.current:
             try:
-                self.player = subprocess.Popen(["pw-play", str(self.current.path)])
-                self.started = time.monotonic()
-                self.play_btn.config(text="Stop   Space")
+                self.player = subprocess.Popen(
+                    [
+                        "mpv",
+                        "--no-config",
+                        "--no-video",
+                        "--no-terminal",
+                        f"--start={self.offset:.3f}",
+                        "--",
+                        str(self.current.path),
+                    ]
+                )
+                self.started = time.monotonic() - self.offset
+                self.play_btn.config(text="Pause   Space")
             except OSError:
                 self.status.set("Playback unavailable.")
         return "break"
@@ -266,8 +420,75 @@ class History:
         except Exception:
             self.status.set("Clipboard unavailable. Select the text in the preview.")
 
-    def rescue(self, event=None):
+    def add_note(self, event=None):
         clip = self.current
+        if not clip or self.busy:
+            return "break"
+        self.stop()
+        dialog = tk.Toplevel(self.root)
+        dialog.transient(self.root)
+        dialog.title("Rescue with a note")
+        dialog.configure(bg=BG, padx=18, pady=16)
+        dialog.resizable(False, False)
+        tk.Label(
+            dialog, text=f"One-time note   •   {clip.profile}", bg=BG, fg=TEXT, font=("Sans", 13, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            dialog,
+            text="Add spelling hints, context or instructions for this rescue only.",
+            bg=BG,
+            fg=MUTED,
+        ).pack(anchor="w", pady=(2, 10))
+        note = tk.Entry(
+            dialog,
+            width=58,
+            relief="flat",
+            bg=PANEL,
+            fg=TEXT,
+            insertbackground=ACCENT,
+            font=("Sans", 11),
+            highlightthickness=2,
+            highlightcolor=ACCENT,
+        )
+        note.pack(fill="x", ipady=9)
+
+        def finish(submit=False):
+            value = note.get().strip()
+            dialog.destroy()
+            self.list.focus_force()
+            if submit:
+                self.rescue(clip=clip, note=value)
+            return "break"
+
+        actions = tk.Frame(dialog, bg=BG)
+        actions.pack(fill="x", pady=(14, 0))
+        for label, submit in (("Rescue & copy   Enter", True), ("Cancel   Esc", False)):
+            btn = tk.Button(
+                actions,
+                text=label,
+                command=lambda yes=submit: finish(yes),
+                relief="flat",
+                bg=ACCENT if submit else PANEL,
+                fg=BG if submit else TEXT,
+                padx=10,
+                pady=6,
+                highlightthickness=2,
+                highlightbackground=BG,
+                highlightcolor=TEXT,
+            )
+            btn.bind("<Return>", lambda _, yes=submit: finish(yes))
+            btn.pack(side="right", padx=3)
+        note.bind("<Return>", lambda _: finish(True))
+        note.bind("<KP_Enter>", lambda _: finish(True))
+        dialog.bind("<Escape>", lambda _: finish())
+        dialog.protocol("WM_DELETE_WINDOW", finish)
+        dialog.grab_set()
+        dialog.update_idletasks()
+        note.focus_force()
+        return "break"
+
+    def rescue(self, event=None, *, clip=None, note=""):
+        clip = clip or self.current
         if not clip or self.busy:
             return
         self.stop()
@@ -277,7 +498,7 @@ class History:
 
         def work():
             try:
-                text = recover(clip.path, clip.profile)
+                text = recover(clip.path, clip.profile, note=note)
                 clip.update("Rescued", text)
                 self.results.put((clip, None))
             except Exception as exc:
@@ -289,7 +510,7 @@ class History:
         if self.player:
             code = self.player.poll()
             if code is None:
-                self.play_btn.config(text="Stop   " + duration(time.monotonic() - self.started))
+                self.play_btn.config(text="Pause   " + duration(self.position()))
                 self.progress.set(
                     min(1, (time.monotonic() - self.started) / max(0.01, self.current.seconds))
                 )
@@ -311,7 +532,12 @@ class History:
 
     def delete(self, event=None):
         if self.current and self.current.managed and not self.busy:
-            if messagebox.askyesno("Delete recording", "Delete this recording and its transcript?"):
+            if messagebox.askyesno(
+                "Delete recording",
+                "Delete this recording and its transcript?",
+                default="no",
+                parent=self.root,
+            ):
                 self.stop()
                 self.current.delete()
                 self.clips = recordings()
