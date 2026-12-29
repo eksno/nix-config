@@ -32,6 +32,12 @@ require("users/jorge/default/render")
 require("users/jorge/default/startup")
 
 -- Phonetic triggers
+hl.window_rule({
+  name = "phonetic-history",
+  match = { class = "^Tk$", title = "^Phonetic • Voice history$" },
+  float = true,
+  center = true,
+})
 hl.bind("CTRL + ALT + h", hl.dsp.exec_cmd("phonetic history"))
 for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
   hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
