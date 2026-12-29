@@ -10,21 +10,7 @@
     ./adspower.nix
     ./rofi.nix
     ../../../lib/starpilot
-    ../../../lib/phonetic-rescue
     ../../../lib/phonetic-mistral
-  ];
-
-  nixpkgs.overlays = [
-    (final: _: {
-      # The pinned package still hardcodes Python 3.12, which no longer supports Sphinx.
-      phonetic =
-        (final.callPackage (inputs.phonetic + "/nix/package.nix") {
-          python312Packages = final.python313Packages;
-        }).overridePythonAttrs
-          (old: {
-            postFixup = builtins.replaceStrings [ "python3.12" ] [ "python3.13" ] old.postFixup;
-          });
-    })
   ];
 
   services.phonetic = {

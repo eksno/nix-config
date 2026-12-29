@@ -32,6 +32,7 @@ require("users/jorge/default/render")
 require("users/jorge/default/startup")
 
 -- Phonetic triggers
+hl.bind("CTRL + ALT + h", hl.dsp.exec_cmd("phonetic history"))
 for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
   hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
   hl.bind("CTRL + ALT + SHIFT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger screen:" .. profile))

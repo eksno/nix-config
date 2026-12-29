@@ -1,0 +1,40 @@
+--- a/phonetic/app.py
++++ b/phonetic/app.py
+@@ -601,6 +601,8 @@
+         ASR/format models, and system prompt all come from the profile, with the
+         built-in defaults filling any blanks. There is no global model anymore.
+         """
++        from .history import RecordingQueue
++        messages = RecordingQueue(self._msg_queue, audio, sample_rate, profile_id)
+         from .constants import DEFAULT_MODEL, DEFAULT_SYSTEM_PROMPT
+         try:
+             profile = self._resolve_profile(profile_id)
+@@ -615,9 +617,9 @@
+                 system_prompt=profile.system_prompt or DEFAULT_SYSTEM_PROMPT,
+             )
+             text = transcribe(cfg, audio, sample_rate).strip()
+-            self._msg_queue.put(("transcription_done", text))
++            messages.put(("transcription_done", text))
+         except Exception as e:
+-            self._msg_queue.put(("transcription_error", str(e)))
++            messages.put(("transcription_error", str(e)))
+
+     def _on_transcription_done(self, text: str) -> None:
+         with self._processing_lock:
+--- a/phonetic/transcribe.py
++++ b/phonetic/transcribe.py
+@@ -225,7 +225,6 @@
+
+     # Save full-quality debug WAV before any downsampling, then render the send
+     # payload at 16 kHz mono (always — see _to_send_audio).
+-    _save_debug_wav(audio, sample_rate, "transcribe")
+     audio, sample_rate = _to_send_audio(audio, sample_rate, "transcribe")
+
+     audio_b64, audio_fmt = audio_to_payload(audio, sample_rate)
+@@ -286,6 +285,5 @@
+     print(f"[asr] Audio: {duration:.1f}s, peak={peak:.4f}, rate={sample_rate}Hz, "
+           f"shape={audio.shape}, dtype={audio.dtype}")
+
+-    _save_debug_wav(audio, sample_rate, "asr")
+     audio, sample_rate = _to_send_audio(audio, sample_rate, "asr")
+     return audio, sample_rate

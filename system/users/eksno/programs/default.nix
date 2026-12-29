@@ -7,12 +7,11 @@
 {
   imports = [
     ./obs.nix
-    ./phonetic-rescue.nix
+    ../../../lib/phonetic-mistral
     ../../../lib/starpilot
   ];
 
   nixpkgs.overlays = [
-    inputs.phonetic.overlays.default
 
     # scipy's test suite is disabled: its hypothesis-driven
     # test_support_moments_sample fails on a ~2e-09 tolerance violation
