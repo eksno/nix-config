@@ -10,10 +10,9 @@
     ./adspower.nix
     ./rofi.nix
     ./discord-fix.nix # TEMP: Discord 1.0.171 blank-splash fix, remove once nixpkgs has #596428
-    ../../../lib/phonetic-rescue
+    ../../../lib/starpilot
+    ../../../lib/phonetic-mistral
   ];
-
-  nixpkgs.overlays = [ inputs.phonetic.overlays.default ];
 
   services.phonetic = {
     enable = true;

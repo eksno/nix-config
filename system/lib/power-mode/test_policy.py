@@ -228,5 +228,44 @@ class WatchdogTests(PersistenceTests):
         self.assertIn("Manual level L2 remains", self.commands[0][-1])
 
 
+    def test_boost_temporarily_overrides_the_level_then_restores_policy(self):
+        policy.remember_manual(3)
+        ac = policy.POWER_SUPPLY / "AC0/online"
+        policy.atomic_write(ac, "1")
+        policy.atomic_write(policy.RUNTIME / "boost-mode", "on")
+        self.tick()
+        self.assertEqual(policy.read_level(policy.CURRENT), 0)
+        self.assertEqual(policy.read_level(policy.DATA / "user-level"), 3)
+        self.assertEqual(policy.read_level(policy.RUNTIME / "manual-override"), 3)
+        capacity = policy.POWER_SUPPLY / "BAT0/capacity"
+        for path, value, expected in [(ac, "0", 3), (capacity, "26", 0),
+                                      (capacity, "25", 3), (ac, "1", 0),
+                                      (policy.RUNTIME / "boost-mode", "off", 3)]:
+            policy.atomic_write(path, value)
+            self.tick()
+            self.assertEqual(policy.read_level(policy.CURRENT), expected)
+        policy.atomic_write(policy.RUNTIME / "boost-mode", "on")
+        policy.atomic_write(policy.RUNTIME / "boost-paused", "cooling")
+        self.tick()
+        self.assertEqual(policy.read_level(policy.CURRENT), 3)
+
+    def test_boost_notification_retry_and_deduplication(self):
+        event = policy.RUNTIME / "boost-notice.json"
+        policy.atomic_write(event, json.dumps([policy.time.time_ns(), "Near cutoff", "90°C", "critical"]))
+        with patch.object(policy.subprocess, "run") as send:
+            send.side_effect = subprocess.TimeoutExpired("notify-send", 3)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                policy.boost_notification("notify-test")
+            send.side_effect = None
+            policy.boost_notification("notify-test")
+            policy.boost_notification("notify-test")
+            self.assertEqual(send.call_count, 2)
+            self.assertIn("critical", send.call_args.args[0])
+            self.assertIn("90°C", send.call_args.args[0])
+            policy.atomic_write(event, json.dumps([1, "Stale", "Old session", "normal"]))
+            policy.boost_notification("notify-test")
+            self.assertEqual(send.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

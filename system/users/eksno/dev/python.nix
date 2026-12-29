@@ -11,7 +11,8 @@
   programs.nix-ld.enable = true;
 
   environment.systemPackages = with pkgs; [
-    python313
+    # Keep the interpreter, but omit its separately built HTML manual.
+    (builtins.removeAttrs python313 [ "doc" ])
     python313Packages.pip
     python313Packages.black
     python313Packages.isort

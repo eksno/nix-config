@@ -44,7 +44,7 @@ change behavior.
 For tight inner loops (editing a single Nix file, no new flake input):
 
 ```bash
-./update-without-update.sh   # skips `nix flake update`
+./apply.sh   # skips `nix flake update`
 ```
 
 Saves ~30s per cycle. Use this when iterating on launcher scripts or

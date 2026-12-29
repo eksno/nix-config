@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
+set -e
 
-# Same as `update.sh` but skips both `nix flake update` calls. Use this for
-# the common case of "I changed local config, rebuild against the existing
-# flake.lock" — no nixpkgs bump means no closure redownload.
-#
-# Run `./update.sh` when you actually want to pull upstream package updates.
+# Apply local configuration changes with the existing flake.lock.
+# Run ./update.sh to update dependencies and apply the configuration.
 
 # Verify not sudo
 [[ -z $SUDO_USER ]] && echo "Running" || exit
+
+repo_path="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$repo_path"
 
 # ---- Parse args ----
 reconfigure=false
@@ -17,6 +18,9 @@ for arg in "$@"; do
         *) echo "Unknown arg: $arg" >&2; echo "Usage: $0 [reconfigure]" >&2; exit 1 ;;
     esac
 done
+
+# Prepare the pinned themes and tmux plugins before changing the system.
+bash "$repo_path/scripts/prepare-dotfiles.sh"
 
 # Use `sudo -A` when SUDO_ASKPASS is set (lets non-TTY callers like Claude Code
 # authenticate via secure-askpass); fall back to plain `sudo` otherwise.
@@ -43,6 +47,11 @@ fi
 git add .
 
 df -h /boot
+
+# Apply theme and key binding changes to an existing local tmux server.
+if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
+    tmux source-file "$HOME/.config/tmux/tmux.conf"
+fi
 
 # Reload Hyprland so any new keybinds / windowrules in dotfiles take effect
 # without dropping the user back onto a stock-default layout. Skipped on

@@ -6,9 +6,11 @@
     ./boot.nix
     ./networking.nix
     ./data-saver.nix
+    ./cloudflare-dns.nix
     ./bluetooth.nix
     ./corne-bt-recovery.nix
     ./kbd-backlight.nix
+    ./audio-profile-guard.nix
 
     ../../lib/device/intel
   ];

@@ -74,6 +74,19 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 **Fix:** New oneshot `gpu-irq-pin` service (+ resume hook): i915 IRQ → cpu12 (first E-core), C6/C10 disabled on cpu12 only. Partial at best, see step 5. Next lever: **BIOS VMD off** (the ZenBook 14 report in Arch #5). Safe on lewis: initrd has `vmd`+`nvme` (`system/hosts/lewis/hardware-configuration.nix:11`), all mounts by UUID, no hardcoded `10000:`/`nvme0n1`, no Windows partitions. After that, BIOS VT-d off.
 **Commit:** `89ca426`
 
+## 2026-12-26 — claude-voice-call-missing-libasound
+
+**Symptom:** `/voice call` in Claude Code started, then printed `Voice calls need the ALSA sound library, libasound.so.2. Install it (...)`.
+**Affected:** verse/eksno, `system/users/eksno/programs/default.nix:47` (`programs.nix-ld.libraries`)
+**Root cause:** Claude Code on verse is the upstream native binary (`~/.local/bin/claude` → `~/.local/share/claude/versions/<ver>`), not a Nix package, so it runs through nix-ld and can only `dlopen` libraries in `NIX_LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib`. That directory held only `libsecret` plus the nix-ld defaults — no `libasound.so.2`. System audio was never involved.
+**Investigation:**
+1. `readlink -f $(which claude)` → the self-updating native binary, so the nixpkgs `claude-code` wrapper in `environment.systemPackages` is not what runs and cannot supply the library.
+2. `ls /run/current-system/sw/share/nix-ld/lib | grep asound` → nothing. `alsa-utils` in `systemPackages` does not help: it puts binaries on PATH, not libraries on the nix-ld path.
+3. Not the WirePlumber profile-`off` problem from earlier entries; the message is a missing shared library, raised before any device is opened.
+4. `/etc/alsa/conf.d/{49-pipewire-modules,50-pipewire,99-pipewire-default}.conf` already exist (`services.pipewire.alsa.enable`), so a plain `alsa-lib` routes to PipeWire with no extra plugin path.
+**Fix:** added `alsa-lib` to `programs.nix-ld.libraries` and rebuilt. `libasound.so.2` now resolves in the nix-ld lib dir. The path is a symlink into `/run/current-system`, so no re-login is needed. Rebuilt with `nixos-rebuild switch` directly instead of `./update.sh`, because `update.sh` runs `git add .` and would have staged unrelated untracked work (`bridge/`, `tools/`).
+**Commit:** see `git log --grep claude-voice` (the commit that adds this entry)
+
 ## 2026-11-21 — mirror-lost-after-config-reload
 
 **Symptom:** on lewis with the VG258 plugged in, workspaces were split across two screens ("some workspaces on one and others on the other") when they should have been mirrored.
@@ -369,6 +382,90 @@ itself sends MP3; `phonetic-rescue` stays for recovering any recording that stil
 **Commit:** `6b3a8e3`
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
+
+## 2026-11-01 — phonetic-429-is-a-request-size-limit
+
+**Symptom:** Longer Phonetic recordings fail with `OpenRouter 429: Provider returned error`, and only `phonetic-rescue` recovers them. Failed at 76s, 122s, 147s and 229s.
+**Affected:** verse/eksno (and lewis/jorge, same lock). `flake.lock`, input `phonetic`.
+**Root cause:** Since 2026-09-18 the provider rejects large request bodies with a 429 that reads like a rate limit. Phonetic sent base64 WAV. Upstream `c730630` sends 32 kbps MP3 instead, but the pin was still `5acf86a` (2026-08-18).
+**Investigation:**
+1. Read the 429 text ("temporarily rate-limited upstream") at face value and built retries and chunking around it in `phonetic-rescue`. **Wrong direction**, though it did recover recordings because small chunks fit under the limit.
+2. Rescue tests fit a size limit: chunks up to 1.3 MB passed and chunks from 2.1 MB failed every attempt, but pre-2026-09-18 journal entries misled me into rejecting that.
+3. Cloned upstream and found `c730630` already explains and fixes it. Unreleased commits do not change the version string: both builds report 1.0.1.
+4. Sent 4 failed recordings whole as MP3, 3 times each: 12 of 12 returned 200 in about 3 to 7s, with no chat replies. The new build's `transcribe()` also returned 200 on the 228.7s recording (915 KB MP3 versus 7.3 MB WAV).
+**Fix:** `nix flake update phonetic` only. nixpkgs pin unchanged; closure diff is Phonetic alone.
+**Commit:** `babbddf`
+
+## 2026-10-31 — discord-h264-video-error-2012
+
+**Symptom:** Discord webcam of a friend never loads and ends in error 2012. His H.265 screen share could still play. Audio works.
+**Affected:** verse/eksno. `system/users/eksno/programs/default.nix`. Discord 1.0.158.
+**Root cause:** `discord_desktop_core` hardcodes `libopenh264-2.5.1-linux64.7.so`, but the web client downloads `libopenh264-2.7.0-linux64.8.so` and deletes other files in `~/.config/discord/discord_asset_cache/openh264` at startup. Hardware H.264 also fails here (`VaapiVideoDecoder: failed initializing VaapiWrapper for profile h264 main`), so nothing can decode. Log signature: `avcodec_open2 error: -1313558101`. Fixed upstream by nixpkgs#581099.
+**Investigation:**
+1. Saw packets arriving with 0 frames decoded, so ruled out network and sender.
+2. **Wrong turn:** read the `[stream]` connection as the webcam and called it fixed. The webcam is `[default]`; `[stream]` is the screen share, which used hardware H.265.
+3. `vainfo` shows H.264 decode support, so the hardware failure is inside Discord. Still unexplained, and it does not block the fix.
+4. Installed OpenH264 2.5.1 from Cisco by hand. **Dead end:** Discord deleted it as "unused" at next startup (`OpenH264 cleanup: Deleted unused file`), and it was never opened in a running session. Same cleanup had removed it on 2026-10-29.
+5. Toggling hardware acceleration and restarting did not fix the webcam. The operator found the nixpkgs thread and PR.
+**Fix:** Overlay backports the PR: rewrites the filename in `core.asar` to 2.7.0. Both names have equal length, so asar offsets hold. Drop the overlay once the pin includes the PR.
+**Commit:** `005c3c5`
+
+## 2026-10-31 — phonetic-rescue-chunks-answered-as-chat
+
+**Symptom:** `phonetic-rescue` output ended in chat replies ("Sure, I understand your point...", shopping and fitness tips) instead of the end of the recording. Only some chunks did it, always the last ones.
+**Affected:** verse/eksno. `system/users/eksno/programs/phonetic-rescue.nix`. Tested on one 121.9s, 44.1 kHz recording.
+**Root cause:** Not fully established. Replies track the fixed 15s split, which cut this recording at 105s and left a 1.9s tail: chunks 8 and 9 were answered in 8 of 8 runs. Voxtral is a chat model, so a chunk it does not hear as dictation can get a reply, and the system prompt does not prevent that.
+**Investigation:**
+1. Suspected the 44.1 kHz send rate, since Phonetic sends 16 kHz and rescue did not. One 16 kHz run with 9 equal chunks was clean.
+2. Added 16 kHz and kept the 15s split: still answered in 3 of 3 runs, so the rate alone was **not** the reply cause. Old build also 3 of 3.
+3. Same audio with `--chunks 3` and `--chunks 5` at 16 kHz was clean. Removed 16 kHz on that evidence, which was a **wrong turn**: every chunk of 2.1 MB to 3.6 MB at 44.1 kHz then failed 8 of 8 attempts with 429, across 9 runs.
+4. Restored 16 kHz. Default (4 chunks), `--chunks 3` and `--chunks 5` gave 9 of 9 clean runs with no 429s, and all reached the true ending ("take charge, you know?").
+5. Assumed a fixed size limit behind the 429, then wrongly called that refuted because the journal showed WAVs up to 13.8 MB returning 200. **Correction:** those predate the provider limit of 2026-09-18, so the 429 is a request-size limit. See `phonetic-429-is-a-request-size-limit` above. `--chunks 1` failed 8 of 8 attempts at both rates during this session.
+**Fix:** Rescue now sends 16 kHz mono like Phonetic, and splits into equal chunks of about 40s instead of fixed 15s ones, so there is no tiny tail. Added `--chunks N` and `--file WAV`, because the next recording overwrites `/tmp/phonetic_debug.wav`.
+**Commit:** `e809b49`
+
+## 2026-09-30 — builtin-audio-profile-guard
+
+**Symptom:** Built-in card shown as `Play HiFi quality Music (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2) / off`. No Speaker sink, no default sink. Fourth time (2026-04-25, 08-26, 09-25).
+**Affected:** verse/eksno. `system/hosts/verse/audio-profile-guard.nix`, `system/hosts/verse/default.nix`. Runtime state `~/.local/state/wireplumber/default-profile`.
+**Root cause:** Same as 2026-08-26: at login, the card enumerated only `off`, the Headphones HiFi variant (`available=no`) and `pro-audio`. The Speaker HiFi variant was missing. WirePlumber 0.5.17 skips unavailable profiles (`find-stored-profile`, `find-best-profile` both require `available ~= "no"`), so no config rule can select a working profile. Only a re-probe (WirePlumber restart) brings the Speaker variant back. The trigger is still **not established**.
+**Investigation:**
+1. Live state: device 45, current profile index 1 (Headphones variant, `available=no`), saved profile = Headphones variant.
+2. `systemctl --user restart wireplumber` → Speaker variant enumerated `available=yes` and elected. Fixed live.
+3. `wpctl set-profile` to the already-active profile does not update `default-profile` (WirePlumber only stores on a profile change).
+4. Read WirePlumber 0.5.17 `scripts/device/{state-profile,find-preferred-profile,find-best-profile}.lua`: a `device.profile.priority.rules` entry cannot help, because every selection path rejects `available=no` and the Speaker variant is absent. `session.dont-restore-off-profile` is not set by default, so a saved `off` is restored.
+5. Dead end: startup race. Kernel log this boot: SOF topology and both CS35L41 amps bound by 6.6 s; WirePlumber started at 11.3 s. The card was ready before WirePlumber.
+**Fix:** User oneshot `verse-audio-profile-guard` (wantedBy `default.target`, after `wireplumber.service`). It reads `pw-dump` for the built-in card. If the Speaker HiFi profile is enumerated but the card is on `off` or an unavailable profile, it runs `wpctl set-profile` to the Speaker variant (this also replaces a stale saved profile). If the Speaker variant is not enumerated, it restarts WirePlumber (max 4 attempts). Tested live: healthy → no-op; forced `off` → Speaker selected; simulated missing Speaker → restart → healthy.
+**Commit:** `aba3448`
+
+## 2026-09-29 — verse-mirror-focus-on-mirror-aborts-window-map
+
+**Symptom:** After logging in with the TV connected (and after plugging it in), Discord and the autostart kitty were "gone": process running, no window anywhere, relaunching Discord did nothing. Noticed after the TV was unplugged, so it looked like the unplug lost them.
+**Affected:** verse/eksno. `dotfiles/default/hypr/hosts/verse/default/monitor.lua` (eDP-1 mirrors HDMI-A-1). Hyprland 0.56.2 `src/output/Monitor.cpp:1392` (`CMonitor::setMirror`), `src/desktop/view/Window.cpp:2066` (`CWindow::mapWindow`).
+**Root cause:** When eDP-1 starts mirroring HDMI-A-1, `setMirror` moves eDP-1's workspaces to the TV, clears eDP-1's active workspace, then calls `rawMonitorFocus(monitors().front())` — which is eDP-1 itself. With focus on a monitor that has no workspace, `mapWindow` logs `mapWindow: no valid monitor/workspace, aborting map` and returns; it never retries. Window rules (Discord → ws 2) run after that check, so they do not help. Every window created before the user changes focus (the login autostart apps) stays unmapped forever. The later HDMI drop is a red herring.
+**Investigation:**
+1. `hyprctl -a clients` showed the lost windows as `mapped:false`, workspace -1, monitor -1, process alive. Source read: Hyprland marks a window unmapped only from the xdg surface unmap event, so first suspicion was the unplug path (`onDisconnect`/`setMirror("")`).
+2. Dead end: nested Hyprland + headless "TV" output — clients never map in it at all, not a valid reproducer.
+3. Dead end: `hyprctl eval 'hl.config({debug={disable_logs=false}})'` at runtime reports set but writes no Hyprland debug lines; logging must be in config at start (`hosts/verse/default/debug.lua`, 3db1bae).
+4. **Wrong turn that crashed the session:** a capture loop polling `hyprctl -a -j clients` every 5 s SEGV'd Hyprland (`isWindowInhibiting → CWLSurfaceResource::breadthfirst` on a null surface), crash report 22, then start-hyprland relaunched in `--safe-mode` with a recovery config. Never poll `hyprctl -a clients`.
+5. Passive capture (debug log + socket2 events + `WAYLAND_DEBUG=1` probe kitty) at the 2026-09-29 09:19 login: the probe's Wayland trace shows kitty sent **nothing** after the output change — no null attach, no destroy. Hyprland log shows `aborting map` for the autostart kitty, the probe, Discord updater and Discord main window at lines 1192-1463, **before** `onDisconnect called for HDMI-A-1` at line 1807. Windows created after a workspace keybind mapped normally on HDMI-A-1.
+6. `monitor.added` is emitted after `setMirror` in `onConnect` (`Monitor.cpp:345` vs `:389`), so a Lua hook can correct the focus in time.
+7. **Second bug, same layout (found after the first fix landed):** after the 09:19:35 TV drop, workspace 9 (key `n`) had monitor `?`; switching to it logged `Lua warning (invalid_state): Workspace has no monitor`. The log had no `moveWorkspaceToMonitor` after `onDisconnect called for HDMI-A-1`. Cause: `onDisconnect` picks `BACKUPMON` from `monitors()` **before** un-mirroring eDP-1, and `CMonitorStateTracker` excludes mirrors (`src/state/MonitorState.cpp:33`), so `BACKUPMON` is null and the TV's workspaces are never moved. Recovered live with `hl.dsp.workspace.move({ workspace = "9", monitor = "eDP-1" })`.
+**Fix:** `monitor.lua` registers `repair_mirror_state` on `monitor.added`, `monitor.removed`, `monitor.layout_changed` and `hyprland.start`: it moves every non-special workspace with no monitor to a real monitor, and if the focused monitor is a mirror or has no active workspace, it focuses the first non-mirror monitor that has one (first version, focus only: `8a6a627`). The TV stays the mirror source (operator wants the letterbox on the laptop). Recovery for an already-stuck app: `pkill -i discord` (the process is `.Discord-wrappe`; `pkill discord` matches nothing) and relaunch.
+**Commit:** `8a6a627`
+
+## 2026-09-25 — builtin-audio-only-pro-audio-hifi-profiles-missing
+
+**Symptom:** Only "Pro Audio" profile/sinks available for the built-in card ("Pro", "Pro 3/4/5/31" sinks); Speaker, Headphones and named HDMI outputs gone.
+**Affected:** verse/eksno. Runtime WirePlumber state `~/.local/state/wireplumber/default-profile`. No nix-config change.
+**Root cause:** Third variant of the 2026-04-25 / 2026-08-26 profile problem. This boot, the card's `EnumProfile` (pw-dump, device id 45) held only `off` and `pro-audio` — **no HiFi profile at all**, so ACP did not get the UCM verbs when it probed the card at session start (card ready 19:40:46, WirePlumber up 19:40:50). The saved `default-profile` then held `pro-audio` (written 20:25, likely picked by hand as the only working option). Why the ACP UCM probe failed at login is **not established**.
+**Investigation:**
+1. Grepped FIXES.md for `profile` → hit the two earlier entries; different signature this time (profile `pro-audio`, not `off`; HiFi absent, not `available=no`).
+2. Kernel layer healthy again — do not re-chase: CS35L41 amps bound with calibration (R0=10588/10652), ALC294 autoconfig, HDMI pcm 3/4/5 inputs created.
+3. `alsaucm -c hw:0 list _verbs` → `HiFi`; `list _devices/HiFi` → Headphones, Speaker, Mic1, Mic2, HDMI1-3. UCM itself is fine at runtime, so the failure is ACP's probe at startup only.
+4. No UCM/ACP error in the wireplumber/pipewire user journal for this boot — the failure is silent.
+**Fix:** `systemctl --user restart wireplumber` → card re-probed (new id 70) with `HiFi (… Headphones …)`, `HiFi (… Speaker)` both `available=yes`, plus `pro-audio`. `wpctl set-profile 70 2` (Speaker variant) → Speaker, HDMI1-3, Digital + Stereo mic nodes back; saved profile now the Speaker variant. Speaker volume came back 0.00 again → `wpctl set-volume 128 0.5` + `wpctl set-mute 128 0`. Default sink left on HDMI1 (TV connected).
+**Commit:** `4f1c8b5`
 
 ## 2026-10-02 — desktop-unusable-during-update-sh-nix-daemon-saturates-cpu
 

@@ -49,10 +49,21 @@ in
         cfg="/home/${user}/.config"
         mkdir -p "$cfg"
 
+        # Validate dependencies before changing dotfiles. Preparation runs as
+        # the user in install.sh, apply.sh, and update.sh, before the rebuild.
+        PATH="${lib.makeBinPath [ pkgs.coreutils ]}:$PATH" \
+          ${pkgs.bash}/bin/bash "${repoPath}/scripts/link-tmux-themes.sh" \
+          "${repoPath}" "$cfg" || exit 1
+
         # ── Fish (file-level: fish writes fish_variables & completions) ──
-        # If fish/tmux are old-style directory symlinks, replace with real dirs.
+        # Preserve prepared plugins when migrating an old tmux directory link.
         [ -L "$cfg/fish" ] && rm -f "$cfg/fish"
-        [ -L "$cfg/tmux" ] && rm -f "$cfg/tmux"
+        if [ -L "$cfg/tmux" ]; then
+          _tmux_plugins="$(readlink -f "$cfg/tmux/plugins")"
+          rm -f "$cfg/tmux"
+          mkdir -p "$cfg/tmux"
+          ln -sfn "$_tmux_plugins" "$cfg/tmux/plugins"
+        fi
         mkdir -p "$cfg/fish/conf.d" "$cfg/fish/functions" "$cfg/fish/completions"
         ${resolve "fish"}
         ln -sf "$_src/config.fish" "$cfg/fish/config.fish"
@@ -73,24 +84,6 @@ in
         ln -sf "$_src/tmux.conf" "$cfg/tmux/tmux.conf"
         ln -sf "$_src/tmux-nerd-font-window-name.yml" "$cfg/tmux/tmux-nerd-font-window-name.yml"
         ln -sfn "$_src/scripts" "$cfg/tmux/scripts"
-        # Bootstrap TPM if missing
-        if [ ! -d "$cfg/tmux/plugins/tpm" ]; then
-          ${pkgs.git}/bin/git clone --depth 1 \
-            https://github.com/tmux-plugins/tpm \
-            "$cfg/tmux/plugins/tpm" 2>/dev/null || true
-        fi
-        # Drop Startino flavors into the catppuccin/tmux plugin's themes/ dir
-        # via symlink, so re-pulling ~/themes refreshes them automatically.
-        # Guarded: only runs after TPM has installed catppuccin/tmux on first
-        # tmux start, and only if the user's ~/themes clone is present.
-        if [ -d "$cfg/tmux/plugins/tmux/themes" ] && \
-           [ -d "/home/${user}/themes/ports/tmux/dist" ]; then
-          for flavor in mercury mars jupiter neptune; do
-            ln -sfn \
-              "/home/${user}/themes/ports/tmux/dist/catppuccin_$flavor"_tmux.conf \
-              "$cfg/tmux/plugins/tmux/themes/catppuccin_$flavor"_tmux.conf
-          done
-        fi
         chown -R ${user}:users "$cfg/tmux" 2>/dev/null || true
 
         # ── Read-only apps (directory-level symlinks) ──

@@ -94,6 +94,7 @@ window#waybar {
   color: @overlay0;
 }
 
+#custom-cooling,
 #custom-battery {
   color: @green;
   padding-left: 10px;
@@ -104,10 +105,12 @@ window#waybar {
   color: @green;
 }
 
+#custom-cooling.warning,
 #custom-battery.warning {
   color: @yellow;
 }
 
+#custom-cooling.critical,
 #custom-battery.critical {
   color: @red;
 }

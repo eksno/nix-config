@@ -398,7 +398,7 @@ deferred.
   EBUSY (which Mesa flattens to SURFACE_LOST) doesn't permanently
   kill the present cycle. Defense-in-depth — still defensible even
   with EBUSY proven intermittent. FIXES.md has the entry. **Pending:**
-  `./update-without-update.sh && hyprctl reload` then re-run to
+  `./apply.sh && hyprctl reload` then re-run to
   confirm the retry path actually executes when EBUSY ever fires
   again, and that no regressions slip in.
 
@@ -655,7 +655,7 @@ deferred.
 
 - `update.sh` now appends `hyprctl reload` after a successful rebuild on
   Hyprland hosts (gated on `HYPRLAND_INSTANCE_SIGNATURE`).
-- `update-without-update.sh`: same as `update.sh` but skips both
+- `apply.sh`: same as `update.sh` but skips both
   `nix flake update` calls. Use this for "rebuild against existing
   flake.lock" — avoids multi-GiB redownloads on each iteration.
 

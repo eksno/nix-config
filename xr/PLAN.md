@@ -100,7 +100,7 @@ with the real Rayneo head device, IPD = 63mm, pose data flowing.
    See `../memory/xr-monado-debug-log-level.md` for the macro details.
 
 3. **Build #19 (monado retry patch) and re-verify on real hardware.**
-   `./update-without-update.sh && hyprctl reload`, then re-run the v2
+   `./apply.sh && hyprctl reload`, then re-run the v2
    runner. Check that:
    - if EBUSY fires, the new retry log lines (added in `baa7b4e` /
      `d4865e4` / `6265f3c`) appear and the present cycle continues
@@ -182,4 +182,4 @@ verified:
 - **`breezy-hyprland` launcher** (orchestrates monado-service + wayvr;
   reaches OpenXR FOCUSED; Phase 3 will add Hyprland monitor toggle)
 - Hyprland keybind/scripts pattern (loads correctly)
-- `update-without-update.sh` for fast iteration without flake bumps
+- `apply.sh` for fast iteration without flake bumps

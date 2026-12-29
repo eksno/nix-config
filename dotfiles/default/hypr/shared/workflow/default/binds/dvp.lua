@@ -23,7 +23,7 @@ hl.bind(mainMod .. " + k",
 
 -- Focused monitor screenshot -> clipboard
 hl.bind(mainMod .. " + SHIFT + k",
-  hl.dsp.exec_cmd([[sh -c "mon=$(hyprctl monitors -j | jq -r '.[] | select(.focused==true).name'); grim -o \"$mon\" - | wl-copy"]]))
+  hl.dsp.exec_cmd([[sh -c 'mon=$(hyprctl monitors -j | jq -r ".[] | select(.focused==true).name"); [ -n "$mon" ] && grim -o "$mon" - | wl-copy --type image/png']]))
 
 -- ---------------- --
 -- Screen Recording (wl-screenrec)

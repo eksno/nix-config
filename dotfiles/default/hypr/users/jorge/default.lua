@@ -31,6 +31,15 @@ require("users/jorge/default/monitor")
 require("users/jorge/default/render")
 require("users/jorge/default/startup")
 
--- Phonetic trigger (0.6.10+ uses `phonetic --trigger <profile>`; the old
--- SIGUSR1-via-pidfile mechanism was removed upstream and is silently ignored)
-hl.bind("CTRL + ALT + r", hl.dsp.exec_cmd("phonetic --trigger Migrated"))
+-- Phonetic triggers
+hl.window_rule({
+  name = "phonetic-history",
+  match = { class = "^Tk$", title = "^Phonetic • Voice history$" },
+  float = true,
+  center = true,
+})
+hl.bind("CTRL + ALT + h", hl.dsp.exec_cmd("phonetic history"))
+for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
+  hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
+  hl.bind("CTRL + ALT + SHIFT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger screen:" .. profile))
+end

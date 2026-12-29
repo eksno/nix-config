@@ -7,11 +7,11 @@
 {
   imports = [
     ./obs.nix
-    ../../../lib/phonetic-rescue
+    ../../../lib/phonetic-mistral
+    ../../../lib/starpilot
   ];
 
   nixpkgs.overlays = [
-    inputs.phonetic.overlays.default
 
     # scipy's test suite is disabled: its hypothesis-driven
     # test_support_moments_sample fails on a ~2e-09 tolerance violation
@@ -31,6 +31,7 @@
         };
       };
     })
+
   ];
 
   services.phonetic = {
@@ -38,9 +39,14 @@
     environmentFile = "/home/eksno/.config/phonetic/config.env";
   };
 
+  # Terraria ships a native Linux build, so no Proton setup is needed.
+  # 32-bit graphics/audio come from lib/desktop.
+  programs.steam.enable = true;
+
   programs.nix-ld.enable = true;
   programs.nix-ld.libraries = with pkgs; [
     libsecret
+    alsa-lib # libasound.so.2 — Claude Code's native binary dlopens it for /voice call
   ];
 
   # file manager auto mount usb
@@ -174,6 +180,8 @@
     kitty
     mako # notifications
     libnotify # Required by dunst
+    cliphist
+    rofi
     tofi # minimalist app launcher
     grim # screenshot utility
     slurp # region selection

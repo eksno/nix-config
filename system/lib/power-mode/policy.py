@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 DEFAULT_RULES = "25:notif,10:notif"
 DATA = Path("/var/lib/power-mode")
@@ -122,6 +123,23 @@ def watchdog_state_file():
     return Path(directory) / "power-mode-watchdog.json"
 
 
+def boost_power_available():
+    try:
+        online = (POWER_SUPPLY / "AC0/online").read_text().strip()
+        if online == "1":
+            return True
+        return online == "0" and 25 < int((POWER_SUPPLY / "BAT0/capacity").read_text()) <= 100
+    except (OSError, ValueError):
+        return False
+
+
+def manual_boost():
+    choice = RUNTIME / "boost-mode"
+    return (choice.exists() and choice.read_text().strip() == "on"
+            and not (RUNTIME / "boost-paused").exists()
+            and boost_power_available())
+
+
 def policy_status(rules, override):
     manual = read_level(DATA / "user-level", 0)
     reading = battery_reading()
@@ -142,6 +160,9 @@ def policy_status(rules, override):
             source = "manual override until reboot"
         else:
             source = "saved manual choice (persists across reboots)"
+    if manual_boost():
+        source = f"temporary Boost (normally L{target})"
+        target = 0
     return read_level(CURRENT), target, source, reading
 
 
@@ -198,7 +219,33 @@ def remember_manual(level):
     atomic_write(RUNTIME / "manual-override", f"{level}\n")
 
 
+def boost_notification(notify_send):
+    # A desktop outage must never block thermal protection or battery policy.
+    event = RUNTIME / "boost-notice.json"
+    if not event.exists():
+        return
+    delivered = watchdog_state_file().with_name("power-mode-boost-seen")
+    stamp, title, body, urgency = json.loads(event.read_text())
+    if delivered.exists() and delivered.read_text() == str(stamp):
+        return
+    if not 0 <= time.time_ns() - stamp < 30_000_000_000:
+        return
+    icon = Path(__file__).with_name("boost.png")
+    subprocess.run(
+        [notify_send, "-a", "Power Mode", "-i", str(icon), "-u", urgency,
+         "-t", "12000" if urgency == "critical" else "5000",
+         "-h", "string:x-dunst-stack-tag:power-mode-boost",
+         "-h", "string:x-canonical-private-synchronous:power-mode-boost",
+         "--", title, body], check=True, timeout=3
+    )
+    atomic_write(delivered, str(stamp), mode=0o600)
+
+
 def tick(power_mode, notify_send):
+    try:
+        boost_notification(notify_send)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f"Boost notification failed — {error}", file=sys.stderr)
     reading = battery_reading()
     if reading is None:
         return
@@ -210,6 +257,8 @@ def tick(power_mode, notify_send):
     target, crossed, state = plan(
         rules, percent, discharging, read_level(DATA / "user-level", 0), override, previous
     )
+    if manual_boost():
+        target = 0
     current = read_level(CURRENT)
     changed = current != target or (not previous and override is None)
     if changed:
@@ -240,6 +289,7 @@ def main():
     commands.add_parser("configure").add_argument("rules", nargs="?")
     commands.add_parser("config")
     commands.add_parser("status")
+    commands.add_parser("target")
     commands.add_parser("manual").add_argument("level", type=int, choices=range(10))
     watchdog = commands.add_parser("tick")
     watchdog.add_argument("power_mode")
@@ -250,6 +300,9 @@ def main():
             configure(args.rules)
         elif args.command == "config":
             print(read_rules()[0])
+        elif args.command == "target":
+            _, rules = read_rules()
+            print(policy_status(rules, read_level(RUNTIME / "manual-override"))[1])
         elif args.command == "status":
             show_policy_status()
         elif args.command == "manual":
