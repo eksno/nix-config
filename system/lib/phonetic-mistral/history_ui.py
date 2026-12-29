@@ -1,7 +1,10 @@
 """Keyboard-first voice history for Phonetic."""
 
 from datetime import datetime
+import errno
+import os
 import queue
+import socket
 import subprocess
 import threading
 import time
@@ -34,6 +37,7 @@ class History:
         self.results = queue.Queue()
         self.visible = {}
         self.current = None
+        self.original = False
         self.recovered = {}
         try:
             self.help = f"Rescue sends the selected audio to {provider()}. Add note also sends your instructions."
@@ -130,6 +134,24 @@ class History:
         self.list.pack(fill="both", expand=True)
         self.list.bind("<<TreeviewSelect>>", self.select)
         self.list.bind("<Double-1>", self.play)
+        self.versions = tk.Frame(root, bg=BG)
+        self.versions.pack(fill="x", pady=(5, 0))
+        self.version = tk.Label(self.versions, bg=BG, fg=ACCENT)
+        self.version.pack(side="left")
+        self.switch = tk.Button(
+            self.versions,
+            relief="flat",
+            bg=PANEL,
+            fg=TEXT,
+            padx=10,
+            pady=3,
+            highlightthickness=2,
+            highlightbackground=BG,
+            highlightcolor=TEXT,
+            command=self.swap,
+        )
+        self.switch.bind("<Return>", self.swap)
+        root.bind("<Control-t>", self.swap)
         self.preview = tk.Text(
             root,
             height=4,
@@ -194,7 +216,7 @@ class History:
             anchor="w",
             font=("Sans", 9),
         ).pack(fill="x")
-        body.pack(fill="both", expand=True, before=self.preview)
+        body.pack(fill="both", expand=True, before=self.versions)
         root.bind("<Escape>", self.escape)
         root.bind("<Control-f>", self.search)
         for widget in (
@@ -246,7 +268,8 @@ class History:
             self.root.wait_window(editor.window)
         except (ValueError, OSError):
             self.status.set("Cannot read profile settings.")
-        self.list.focus_set()
+        if self.root.winfo_exists():
+            self.list.focus_set()
         return "break"
 
     def invoke(self, button):
@@ -302,7 +325,7 @@ class History:
         if clips != getattr(self, "clips", None):
             self.clips = clips
             self.populate()
-        self.root.after(2500, self.refresh)
+        self.refresh_timer = self.root.after(2500, self.refresh)
 
     def populate(self):
         previous = self.current.path if self.current else None
@@ -311,9 +334,9 @@ class History:
         selected = None
         for i, clip in enumerate(self.clips):
             date = datetime.fromtimestamp(clip.when).strftime("%b %d  %H:%M:%S")
-            preview = " ".join(clip.text.split()) or (clip.path.name if not clip.managed else "—")
+            preview = " ".join(clip.latest.split()) or (clip.path.name if not clip.managed else "—")
             fields = (date, clip.profile, duration(clip.seconds), clip.status, preview[:120])
-            if self.query.get().casefold() not in " ".join(fields + (clip.text,)).casefold():
+            if self.query.get().casefold() not in " ".join(fields + (clip.text, clip.rerun)).casefold():
                 continue
             iid = str(i)
             self.visible[iid] = clip
@@ -327,6 +350,15 @@ class History:
             self.list.see(iid)
         self.select()
 
+    def swap(self, event=None):
+        if self.current and self.current.text and self.current.rerun:
+            self.original = not self.original
+            self.select()
+        return "break"
+
+    def shown_text(self):
+        return self.current.text if self.original else self.current.latest
+
     def select(self, event=None):
         selection = self.list.selection()
         clip = self.visible.get(selection[0]) if selection else None
@@ -334,13 +366,30 @@ class History:
             return
         if clip != self.current:
             self.stop()
+        if not clip or not self.current or clip.path != self.current.path:
+            self.original = False
         self.current = clip
+        if clip and clip.text and clip.rerun:
+            self.switch.config(text=("Show latest" if self.original else "Show original") + "   Ctrl+T")
+            self.switch.pack(side="right")
+        else:
+            self.switch.pack_forget()
+        self.version.config(
+            text=(
+                "Latest rerun"
+                if clip and clip.rerun and not self.original
+                else "Original transcript" if clip and clip.text else "Transcript"
+            )
+        )
+        self.rescue_btn.config(
+            text="Run again   Enter" if clip and clip.latest else "Rescue & copy   Enter"
+        )
         self.preview.config(state="normal")
         self.preview.delete("1.0", "end")
         self.preview.insert(
             "1.0",
             (
-                (clip.text or "Play the audio or rescue a new transcript.")
+                (self.shown_text() or "Play the audio or rescue a new transcript.")
                 if clip
                 else (
                     "No matching recordings."
@@ -352,7 +401,7 @@ class History:
         self.preview.config(state="disabled")
         for btn, enabled in (
             (self.play_btn, clip),
-            (self.copy_btn, clip and clip.text),
+            (self.copy_btn, clip and clip.latest),
             (self.remove, clip and clip.managed and not self.busy),
             (self.rescue_btn, clip and not self.busy),
             (self.note_btn, clip and not self.busy),
@@ -410,8 +459,8 @@ class History:
         return "break"
 
     def copy(self, event=None):
-        if self.current and self.current.text:
-            self.copy_text(self.current.text)
+        if self.current and self.shown_text():
+            self.copy_text(self.shown_text())
 
     def copy_text(self, text):
         try:
@@ -498,7 +547,7 @@ class History:
 
         def work():
             try:
-                text = recover(clip.path, clip.profile, note=note)
+                text = recover(clip.path, clip.profile, note=note, rerun=bool(clip.text))
                 clip.update("Rescued", text)
                 self.results.put((clip, None))
             except Exception as exc:
@@ -521,14 +570,20 @@ class History:
         if not self.results.empty():
             clip, error = self.results.get()
             self.busy = False
+            if not error:
+                if self.current and self.current.path == clip.path:
+                    self.original = False
+                for row in self.clips:
+                    if row.path == clip.path:
+                        row.rerun, row.status = clip.rerun, clip.status
             self.populate()
             if error:
                 self.status.set(f"Rescue failed ({error}). Recording retained.")
             else:
                 if not clip.managed:
-                    self.recovered[clip.path] = clip.text
-                self.copy_text(clip.text)
-        self.root.after(100, self.poll)
+                    self.recovered[clip.path] = clip.rerun
+                self.copy_text(clip.rerun)
+        self.poll_timer = self.root.after(100, self.poll)
 
     def delete(self, event=None):
         if self.current and self.current.managed and not self.busy:
@@ -544,11 +599,49 @@ class History:
                 self.populate()
 
     def close(self, event=None):
+        self.root.after_cancel(self.refresh_timer)
+        self.root.after_cancel(self.poll_timer)
         self.stop()
         self.root.destroy()
 
 
+def claim_window(channel):
+    # Linux releases abstract sockets on exit, including after a crash. Bind
+    # before creating Tk so a second keypress during startup is queued.
+    display = os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY", "")
+    address = f"\0phonetic.history.{os.getuid()}.{display}"
+    try:
+        channel.bind(address)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        channel.sendto(b"toggle", address)
+        return False
+    return True
+
+
 def open_history():
-    root = tk.Tk()
-    History(root)
-    root.mainloop()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+        if not claim_window(channel):
+            return
+        root = tk.Tk()
+        view = History(root)
+
+        def toggle(*_):
+            if channel.recv(16) != b"toggle":
+                return
+            # Let the editor handle unsaved prompts before closing the app.
+            modal = root.grab_current()
+            if modal is not None:
+                modal.event_generate("<Escape>")
+                if root.grab_current() is not None:
+                    return
+            root.quit()
+
+        root.createfilehandler(channel, tk.READABLE, toggle)
+        try:
+            root.mainloop()
+        finally:
+            root.deletefilehandler(channel)
+            if view.player:
+                view.stop()

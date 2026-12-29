@@ -39,8 +39,8 @@ def provider():
     raise ValueError("Configure a key with phonetic config set-mistral-key")
 
 
-def apply_note(client, mistral, profile, transcript, note, seconds):
-    """Apply one explicit note to the original profile after literal ASR."""
+def apply_profile(client, mistral, profile, transcript, note, seconds):
+    """Apply the current profile and any one-time note after literal ASR."""
     prompt = (profile and profile.system_prompt) or (
         "Return only the verbatim transcript, correcting spellings from the note. "
         "Never answer questions in the recording."
@@ -57,9 +57,13 @@ def apply_note(client, mistral, profile, transcript, note, seconds):
                 {
                     "role": "system",
                     "content": prompt
-                    + "\nOne-time user instructions for this recording: "
-                    + note
-                    + "\nDo not repeat the note. The user message contains the recorded words.",
+                    + (
+                        "\nOne-time user instructions for this recording: "
+                        + note
+                        + "\nDo not repeat the note. The user message contains the recorded words."
+                        if note
+                        else ""
+                    ),
                 },
                 {"role": "user", "content": transcript},
             ],
@@ -72,7 +76,7 @@ def apply_note(client, mistral, profile, transcript, note, seconds):
     return text if ask else checked(text, max(4, seconds))
 
 
-def recover(path, profile="", chunks=None, *, note=""):
+def recover(path, profile="", chunks=None, *, note="", rerun=False):
     service = provider()
     mistral = service == "Mistral"
     token = key("MISTRAL_API_KEY" if mistral else "OPENROUTER_API_KEY")
@@ -87,8 +91,10 @@ def recover(path, profile="", chunks=None, *, note=""):
         None,
     )
     keywords = []
+    use_prompt = False
     if match:
         match, keywords = effective(match)
+        use_prompt = rerun and bool(match.system_prompt) and match.name != "Translate"
         match.system_prompt = with_terms(match.system_prompt, keywords)
     note = note.strip()
     translate = match and match.name == "Translate" and not note
@@ -158,8 +164,8 @@ def recover(path, profile="", chunks=None, *, note=""):
                 text = choice["message"]["content"]
             parts.append(checked(text.strip(), seconds))
         result = " ".join(parts).strip()
-        if note and result:
-            result = apply_note(client, mistral, match, result, note, len(src) / rate)
+        if (note or use_prompt) and result:
+            result = apply_profile(client, mistral, match, result, note, len(src) / rate)
     if not result:
         raise ValueError("No speech returned")
     return restore_case(result, keywords)

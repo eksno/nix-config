@@ -118,6 +118,19 @@ class VoiceHistory(unittest.TestCase):
                 self.assertIn(phrase, prompt)
             self.assertNotIn("Include a date", json.dumps(profile_settings.read()))
 
+    def test_window_toggle(self):
+        import socket
+
+        with patch.dict(os.environ, WAYLAND_DISPLAY=f"test-{os.getpid()}"):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as first:
+                self.assertTrue(history_ui.claim_window(first))
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as second:
+                    self.assertFalse(history_ui.claim_window(second))
+                first.settimeout(1)
+                self.assertEqual(first.recv(16), b"toggle")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as third:
+                self.assertTrue(history_ui.claim_window(third))
+
     def test_provider(self):
         clip = history.save(self.audio, 16000, "Ask")
         with patch.object(rescue.httpx, "Client") as client:
@@ -192,7 +205,9 @@ class VoiceHistory(unittest.TestCase):
                 while view.busy and time.monotonic() < until:
                     root.update()
                     time.sleep(0.02)
-                call.assert_called_once_with(clip.path, clip.profile, note="spell it Phonetic")
+                call.assert_called_once_with(
+                    clip.path, clip.profile, note="spell it Phonetic", rerun=True
+                )
                 self.assertNotIn("spell it Phonetic", clip.path.with_suffix(".json").read_text())
                 copy.assert_called_once_with("Revised")
                 copy.reset_mock()
@@ -205,7 +220,18 @@ class VoiceHistory(unittest.TestCase):
                 root.update()
                 time.sleep(0.02)
             copy.assert_called_once_with("Recovered")
-            self.assertEqual(history.recordings(False)[0].text, "Recovered")
+            reloaded = history.recordings(False)[0]
+            self.assertEqual(reloaded.text, "Find this sentence")
+            self.assertEqual(reloaded.rerun, "Recovered")
+            view.clips = history.recordings()
+            view.populate()
+            root.update()
+            copy.reset_mock()
+            key("<Control-t>")
+            key("<Control-c>")
+            copy.assert_called_once_with("Find this sentence")
+            key("<Control-t>")
+            self.assertEqual(view.shown_text(), "Recovered")
         view.query.set("Clean Dictation")
         with patch.object(history_ui.messagebox, "askyesno", return_value=True):
             key("<Delete>")

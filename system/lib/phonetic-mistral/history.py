@@ -24,24 +24,38 @@ class Clip:
     profile: str
     status: str
     text: str = ""
+    rerun: str = ""
+
+    @property
+    def latest(self):
+        return self.rerun or self.text
 
     @property
     def managed(self):
         return self.path.parent == ROOT
 
     def update(self, status, text=""):
-        self.status, self.text = status, text
-        if not self.managed or not self.path.exists():
-            return
-        data = dict(profile=self.profile, status=status, text=text)
-        with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as tmp:
-            json.dump(data, tmp)
-        os.replace(tmp.name, self.path.with_suffix(".json"))
+        # Keep reruns separate so a late daemon result cannot overwrite one.
+        rerun = status == "Rescued"
+        if self.managed and self.path.exists():
+            suffix = ".rerun" if rerun else ".json"
+            with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as tmp:
+                if rerun:
+                    tmp.write(text)
+                else:
+                    json.dump(dict(profile=self.profile, status=status, text=text), tmp)
+            os.replace(tmp.name, self.path.with_suffix(suffix))
+        if rerun:
+            self.rerun = text
+        else:
+            self.text = text
+        self.status = "Rescued" if self.rerun else status
 
     def delete(self):
         if self.managed:
             self.path.unlink(missing_ok=True)
             self.path.with_suffix(".json").unlink(missing_ok=True)
+            self.path.with_suffix(".rerun").unlink(missing_ok=True)
 
 
 def recordings(include_saved=True):
@@ -61,6 +75,11 @@ def recordings(include_saved=True):
                     meta = json.loads(path.with_suffix(".json").read_text())
                     clip.profile, clip.status, clip.text = meta["profile"], meta["status"], meta["text"]
                 except (OSError, KeyError, ValueError, TypeError):
+                    pass
+                try:
+                    clip.rerun = path.with_suffix(".rerun").read_text()
+                    clip.status = "Rescued"
+                except (OSError, UnicodeError):
                     pass
             clips.append(clip)
         except (OSError, RuntimeError):
