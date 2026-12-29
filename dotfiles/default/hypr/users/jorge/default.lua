@@ -39,6 +39,7 @@ hl.window_rule({
   center = true,
 })
 hl.bind("CTRL + ALT + h", hl.dsp.exec_cmd("phonetic history"))
+hl.bind("CTRL + ALT + escape", hl.dsp.exec_cmd("phonetic --trigger cancel"))
 for _, profile in ipairs({ "f", "g", "c", "r", "l" }) do
   hl.bind("CTRL + ALT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger " .. profile))
   hl.bind("CTRL + ALT + SHIFT + " .. profile, hl.dsp.exec_cmd("phonetic --trigger screen:" .. profile))

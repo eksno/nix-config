@@ -28,9 +28,15 @@ let
       substituteInPlace phonetic/app.py --replace-fail \
         'self._resolve_profile(profile_id).id' \
         'self._resolve_profile("Migrated" if profile_id == "r" else profile_id).id'
+      ${oneTake}
       python -m compileall -q phonetic
     '';
   });
+  # Lewis only: any shortcut ends the current recording instead of switching takes.
+  oneTake = lib.optionalString (config.networking.hostName == "lewis") ''
+    cp ${./one_take.py} phonetic/one_take.py
+    python ${./apply_one_take.py}
+  '';
 in
 {
   nixpkgs.overlays = [
@@ -98,6 +104,7 @@ in
       cp ${./history.py} phonetic/history.py
       substituteInPlace phonetic/app.py --replace-fail \
         '@legacy@' '${legacy}/bin/phonetic'
+      ${oneTake}
       python -m compileall -q phonetic
     '';
     preFixup = old.preFixup + ''

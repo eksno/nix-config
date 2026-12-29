@@ -2,6 +2,17 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-30 — phonetic-second-shortcut-cannot-be-stopped
+
+**Symptom:** Pressing a different Phonetic shortcut mid-recording left several modes apparently running, with unclear popups and no obvious way to end it.
+**Affected:** lewis/jorge, `system/lib/phonetic-mistral/` (both the 1.1.0 engine and the 1.0.1 fallback)
+**Root cause:** In `phonetic/app.py` `_toggle_recording`, a different profile's trigger stops the current take and immediately starts another. The first take sets `_processing`, and the guard at the top returns silently while it is set, so presses to stop the second take were ignored until the first finished. The start popup also did not replace the previous one, so a sticky "Transcribing..." was orphaned and the first result overwrote the second take's popup.
+**Investigation:**
+1. Read `app.py` from the built package. Both engines share the same toggle logic, so both needed the change.
+2. Tested the built `app.py` of each engine with a fake recorder. First run failed only because the test used made-up profile ids: `Profile.id` always mirrors `name`.
+**Fix:** `one_take.py` + `apply_one_take.py` (lewis only, via `default.nix`): any shortcut while recording stops it, `phonetic --trigger cancel` (Ctrl+Alt+Esc) discards it, presses while transcribing say so, and one popup names the mode and how to end it. verse keeps the mode-switching behaviour.
+**Commit:** see `git log -- system/lib/phonetic-mistral/one_take.py`
+
 ## 2026-12-30 — merged-alpha-wont-build-or-activate-on-lewis
 
 **Symptom:** After merging `origin/alpha` (Jonas's Phonetic 1.1.0 work), the lewis build failed, and then `nixos-rebuild switch` ended with `Failed to run activate script` / `scripts/link-tmux-themes.sh: No such file or directory`, leaving the profile on the new generation but `/run/current-system` on the old one.
