@@ -191,7 +191,13 @@
     awww # wallpaper engine (formerly swww)
     mpvpaper # wallpaper video engine / possibly can remove this
     lz4 # helps awww
-    waypaper # gui wallpaper setter / possibly can remove this
+    # gui wallpaper setter / possibly can remove this. Upstream's 2.8 still calls
+    # itself 2.7, which nixpkgs rejects; make its metadata match the package.
+    (waypaper.overridePythonAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        sed -i 's/^__version__ = .*/__version__ = "${old.version}"/' waypaper/__main__.py
+      '';
+    }))
     xdg-utils # commands for xdg, setting default apps and such
     ipcalc # it is a calculator for the IPv4/v6 addresses
 
