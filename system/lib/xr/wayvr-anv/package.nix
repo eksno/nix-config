@@ -1,4 +1,4 @@
-{ wayvr }:
+{ callPackage }:
 
 # WayVR with locally applied patches for Mesa anv (Intel) compatibility.
 #
@@ -55,20 +55,18 @@
 #   saved while it was visible (conf.d/zz-saved-state.json5). Skip the
 #   saved kbd state when keyboard_on_spawn = false.
 #
-# Patches apply against the v26.8.0 source nixpkgs pins. If the version
-# bumps, re-verify the patch context (26.2.1 -> 26.7.1 moved the wayland
-# screen-creation loop body and its call site; 26.7.1 -> 26.8.0 made screen
-# positioning/curvature config-driven, added hid_wrapper to the IPC tick
-# params, took PROTOCOL_VERSION 4 upstream (ours is now 5) and rewrote
-# recenter() to take the whole AppState). Every patch was regenerated from
-# a sequential replay, so they apply in this order with no fuzz.
+# Patches apply against v26.8.0, which ./wayvr-26.8.0.nix pins. nixpkgs moving
+# wayvr broke them three times (26.7.1, 26.8.0, 26.12.0), each time taking the
+# whole system build down. To move to a newer wayvr: refresh that file from
+# nixpkgs, re-roll the patches as one sequential replay, and build this package
+# on its own before running ./update.sh.
 
 # Keep pname = "wayvr" so the vendor-staging derivation name doesn't
 # change (vendor staging takes ~20 min of network fetch on first run
 # because nix re-fetches the entire Cargo.lock dep set under the new
 # name, even though contents match upstream). Adding patches only
 # invalidates the build phase, not the vendor — keep that fast.
-wayvr.overrideAttrs (old: {
+(callPackage ./wayvr-26.8.0.nix { }).overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [
     ./patches/text-atlas-larger-initial-size.patch
     ./patches/curved-arc-layout.patch

@@ -2,6 +2,19 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-30 — newest-nixpkgs-breaks-waypaper-and-wayvr
+
+**Symptom:** a full lewis build on nixpkgs `c4761e9` (2026-12-28) fails on `waypaper-2.8`, `wayvr-26.12.0` and `breezy-hyprland`.
+**Affected:** lewis/jorge, `system/users/jorge/programs/default.nix`, `system/lib/xr/wayvr-anv/`. eksno installs plain `waypaper` too, so verse should hit the same waypaper failure on this nixpkgs.
+**Root cause:** (1) waypaper 2.8 still sets `__version__` to 2.7, and nixpkgs rejects the mismatch. (2) nixpkgs moved wayvr to 26.12.0, where `curved-arc-layout.patch` no longer applies; breezy-hyprland depends on it.
+**Investigation:**
+1. Patching the version in waypaper's setup/pyproject files did nothing: the value comes from `waypaper/__main__.py`.
+2. This is the third wayvr bump to break the patches (26.7.1, 26.8.0, 26.12.0), so re-rolling again would only last until the next one.
+3. A shutdown mid-build lost hours of downloads: nix-gc runs at boot if it missed 03:15 and deletes anything without a GC root. Root finished paths during long builds.
+4. lewis sits near 100 °C, so build with `--max-jobs 1 --cores 4`.
+**Fix:** waypaper gets its version corrected in `postPatch`; wayvr is pinned to 26.8.0 through a local copy of the nixpkgs recipe (`wayvr-26.8.0.nix`). The full system builds.
+**Commit:** see `git log -- system/lib/xr/wayvr-anv/wayvr-26.8.0.nix`
+
 ## 2026-12-30 — waybar-brightness-and-volume-slide-while-scrolling
 
 **Symptom:** brightness and volume modules shift sideways under the mouse while scrolling on them.
