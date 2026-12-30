@@ -2,6 +2,16 @@
 
 Chronological log of non-trivial fixes for this NixOS flake. Newest entries at the top. See `CLAUDE.md` "Log Every Fix" section for the entry format and rules.
 
+## 2026-12-30 — waybar-brightness-and-volume-slide-while-scrolling
+
+**Symptom:** brightness and volume modules shift sideways under the mouse while scrolling on them.
+**Affected:** lewis/jorge (shared config, so verse too). `dotfiles/default/waybar/{config,style.css,scripts/cooling.py}`
+**Root cause:** `custom/cooling` swaps between short and long text (`✓ 65°C`, `⚠ GPU hot`, `⚠ CPU throttling`), and right-aligned modules to its left move with it. The battery readout changes length too.
+**Investigation:**
+1. Suspected only the battery text, because `custom/cooling` has `exec-if: test $(hostname) = verse`. Wrong: the check returns 1 on lewis, but `cooling.py` runs anyway. Waybar does not apply `exec-if` to a continuous module with no `interval`.
+2. Captured the bar with `grim` across changing readings to confirm nothing moves.
+**Fix:** `min-width` for the backlight, volume, cooling and battery modules, `align` in the config, and "CPU throttling" shortened to "Throttled" so it fits.
+
 ## 2026-12-30 — phonetic-second-shortcut-cannot-be-stopped
 
 **Symptom:** Pressing a different Phonetic shortcut mid-recording left several modes apparently running, with unclear popups and no obvious way to end it.

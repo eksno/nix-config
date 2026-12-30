@@ -114,3 +114,18 @@ window#waybar {
 #custom-battery.critical {
   color: @red;
 }
+
+/* Reserve each readout's widest text, so a changing value or warning doesn't
+   slide the brightness and volume modules out from under the mouse. */
+#backlight,
+#pulseaudio {
+  min-width: 58px;
+}
+
+#custom-cooling {
+  min-width: 108px;
+}
+
+#custom-battery {
+  min-width: 204px;
+}

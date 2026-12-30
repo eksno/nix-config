@@ -24,11 +24,11 @@ class CoolingTest(unittest.TestCase):
 
     def test_duration_and_repeated_samples(self):
         self.summary(duration=200)
-        self.assertIn("throttling", self.summary(1, trips=18, duration=500)["text"])
+        self.assertIn("Throttled", self.summary(1, trips=18, duration=500)["text"])
         self.assertEqual(self.summary(7, trips=18, duration=500)["class"], "normal")
         for i in (8, 9, 10):
             row = self.summary(i, trips=18+i, duration=500+i)
-        self.assertIn("throttling", row["text"])
+        self.assertIn("Throttled", row["text"])
         self.assertNotIn("last event", self.summary(71, trips=28, duration=510)["tooltip"])
 
     def test_simultaneous_problems(self):

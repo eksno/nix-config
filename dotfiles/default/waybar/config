@@ -99,6 +99,7 @@
     "on-click": "kitty --title nmtui nmtui"
   },
   "custom/cooling": {
+    "align": 0,
     "exec-if": "test $(hostname) = verse",
     "exec": "~/.config/waybar/scripts/cooling.py",
     "return-type": "json",
@@ -106,6 +107,7 @@
     "tooltip": true
   },
   "custom/battery": {
+    "align": 1,
     "exec": "~/.config/waybar/scripts/battery.py",
     "return-type": "json",
     "tooltip": true

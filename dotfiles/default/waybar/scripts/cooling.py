@@ -79,7 +79,7 @@ class Cooling:
             self.history.popleft()
         recent = [row for row in self.history if now - row[0] < 5]
         if len(recent) >= 3 or sum(row[2] for row in recent) >= 250:
-            warnings.append(("CPU throttling", "Repeated or sustained throttling in the last 5s"))
+            warnings.append(("Throttled", "Repeated or sustained throttling in the last 5s"))
         issues = alarms + warnings
         details = [message for _, message in issues] or ["Cooling normal"]
         if self.history:
