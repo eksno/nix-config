@@ -5,7 +5,7 @@ Chronological log of non-trivial fixes for this NixOS flake. Newest entries at t
 ## 2026-12-30 — newest-nixpkgs-breaks-waypaper-and-wayvr
 
 **Symptom:** a full lewis build on nixpkgs `c4761e9` (2026-12-28) fails on `waypaper-2.8`, `wayvr-26.12.0` and `breezy-hyprland`.
-**Affected:** lewis/jorge, `system/users/jorge/programs/default.nix`, `system/lib/xr/wayvr-anv/`. eksno installs plain `waypaper` too, so verse should hit the same waypaper failure on this nixpkgs.
+**Affected:** lewis/jorge, `system/users/jorge/programs/default.nix`, `system/lib/xr/wayvr-anv/`. eksno installs `waypaper` too, so the same version fix is in `system/users/eksno/programs/default.nix`.
 **Root cause:** (1) waypaper 2.8 still sets `__version__` to 2.7, and nixpkgs rejects the mismatch. (2) nixpkgs moved wayvr to 26.12.0, where `curved-arc-layout.patch` no longer applies; breezy-hyprland depends on it.
 **Investigation:**
 1. Patching the version in waypaper's setup/pyproject files did nothing: the value comes from `waypaper/__main__.py`.
@@ -425,6 +425,7 @@ itself sends MP3; `phonetic-rescue` stays for recovering any recording that stil
 **Fix:** `systemctl --user restart wireplumber`. On re-election the card came up on `HiFi (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2)` and immediately materialized 4 sinks + 2 sources (`Digital Microphone` default, `Stereo Microphone`). Verified end-to-end: `phonetic --trigger Migrated` → record → stop → OpenRouter HTTP 200 (`voxtral-small-24b`) → clipboard. No rebuild, no repo change.
 **Note:** the elected profile is the *Headphones* variant; the card also offers `HiFi (…, Speaker)`. If laptop speakers are silent later, `wpctl set-profile <id> <n>` to the Speaker variant — same remedy as the verse entry.
 **Recurrence 2026-09-03:** happened again on `lewis` after a reboot (boot `a501290018`), identical signature — `wpctl status` showed device 45 with an empty Sources section and only `Dummy Output`. Went straight to `systemctl --user restart wireplumber`; sources came back immediately (`Digital Microphone` default + `Stereo Microphone`, 4 sinks) and a trigger/stop cycle returned HTTP 200 → clipboard. **This is not a one-off — treat "no Sources in `wpctl status`" as the diagnostic and the wireplumber restart as the standing remedy; skip the UCM/kernel investigation above, it was already ruled out.**
+**Recurrence 2026-12-31:** same signature on `lewis`, this time after `./update.sh` restarted pipewire and wireplumber mid-session (no reboot). `systemctl --user restart wireplumber` brought back 4 sinks + 2 sources, and a Phonetic test recording captured audio.
 **Commit:** `6b3a8e3`
 
 **Before debugging a new issue, grep this file first** — a past investigation may contain the answer.
