@@ -16,7 +16,7 @@ let
       util-linux
     ];
     text = ''
-      revision=c7387edcba143bd605164105cddaa697136ecb1c
+      revision=7d7afe2e398bd06a22d73cb337631a80dec65b6b
       root="''${XDG_DATA_HOME:-$HOME/.local/share}/starpilot"
       install="$root/$revision"
       app="$install/starpilot"
